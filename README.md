@@ -38,3 +38,38 @@ bun run dev
 
 Відкрийте [http://localhost:3000](http://localhost:3000). Запустіть перевірки
 командами `bun run lint` і `bun run build`.
+
+## Docker і Cloud Run
+
+Docker-образ збирається з Next.js standalone output. Firebase web-конфігурація
+передається як build args, бо `NEXT_PUBLIC_*` вбудовуються у клієнтський bundle.
+Створіть Docker-репозиторій в Artifact Registry, а потім виконайте:
+
+```bash
+export PROJECT_ID="your-project-id"
+export REGION="your-region"
+export REPOSITORY="your-artifact-registry-repository"
+IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/aerosys:latest"
+
+gcloud auth configure-docker "${REGION}-docker.pkg.dev"
+docker build \
+  --build-arg NEXT_PUBLIC_FIREBASE_API_KEY="your-firebase-api-key" \
+  --build-arg NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN="your-project.firebaseapp.com" \
+  --build-arg NEXT_PUBLIC_FIREBASE_PROJECT_ID="${PROJECT_ID}" \
+  --build-arg NEXT_PUBLIC_FIREBASE_APP_ID="your-firebase-app-id" \
+  -t "${IMAGE}" .
+docker push "${IMAGE}"
+
+gcloud run deploy aerosys \
+  --image "${IMAGE}" \
+  --region "${REGION}" \
+  --service-account "aerosys-cloud-run@${PROJECT_ID}.iam.gserviceaccount.com" \
+  --set-env-vars "GOOGLE_CLOUD_PROJECT=${PROJECT_ID},FIRESTORE_DATABASE_ID=service-db" \
+  --allow-unauthenticated
+```
+
+Для публікації образу потрібні Docker-репозиторій Artifact Registry і права на
+завантаження образів. Service account Cloud Run має мати доступ до Firestore
+(наприклад, `roles/datastore.user`). Не додавайте ключ service account до образу:
+Firebase Admin використовує Application Default Credentials від service
+identity Cloud Run.
