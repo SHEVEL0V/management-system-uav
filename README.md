@@ -45,8 +45,8 @@ bun run dev
 образ з унікальним `$BUILD_ID` та розгортає його в Cloud Run. Для автоматичного
 деплою налаштуйте GitHub trigger:
 
-1. Увімкніть Cloud Build, Cloud Run та Artifact Registry APIs. Docker repository
-   `aerosys` має існувати в Artifact Registry у `us-central1`.
+1. Увімкніть Cloud Build, Cloud Run та Artifact Registry APIs. Використовується
+   Artifact Registry repository `cloud-run-source-deploy` у `europe-west1`.
 2. У Google Cloud Console відкрийте **Cloud Build → Triggers**, під’єднайте
    GitHub repository `SHEVEL0V/Management-System-UAV` і створіть trigger для
    push у branch `^main$`, використовуючи конфігураційний файл
@@ -61,8 +61,8 @@ bun run dev
    `roles/run.admin` і `roles/iam.serviceAccountUser` для
    `aerosys-cloud-run@PROJECT_ID.iam.gserviceaccount.com`.
 
-За замовчуванням образи зберігаються в `us-central1`, а сервіс запускається в
-`europe-west1`; за потреби зміни `_AR_REGION` та `_RUN_REGION` у
-`cloudbuild.yaml`. Cloud Run service account має мати `roles/datastore.user`.
-Не додавайте ключ service account до репозиторію чи образу: Firebase Admin
-використовує Application Default Credentials від service identity Cloud Run.
+Cloud Build trigger substitutions мають збігатися з назвами у `cloudbuild.yaml`;
+файл використовує Artifact Registry та регіон Cloud Run, задані в trigger.
+Cloud Run service account має мати `roles/datastore.user`. Не додавайте ключ
+service account до репозиторію чи образу: Firebase Admin використовує
+Application Default Credentials від service identity Cloud Run.
