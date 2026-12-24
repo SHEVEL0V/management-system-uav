@@ -23,7 +23,7 @@ RUN if [ -z "$NEXT_PUBLIC_FIREBASE_API_KEY" ] \
   || [ -z "$NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN" ] \
   || [ -z "$NEXT_PUBLIC_FIREBASE_PROJECT_ID" ] \
   || [ -z "$NEXT_PUBLIC_FIREBASE_APP_ID" ]; then \
-  echo "Pass all NEXT_PUBLIC_FIREBASE_* values with Docker build args." >&2; \
+  echo "Missing Firebase build args. Set NEXT_PUBLIC_FIREBASE_API_KEY, NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN, NEXT_PUBLIC_FIREBASE_PROJECT_ID, and NEXT_PUBLIC_FIREBASE_APP_ID in the Cloud Build trigger substitutions." >&2; \
   exit 1; \
   fi && bun run lint && bun run build
 

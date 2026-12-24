@@ -51,10 +51,12 @@ bun run dev
    GitHub repository `SHEVEL0V/Management-System-UAV` і створіть trigger для
    push у branch `^main$`, використовуючи конфігураційний файл
    `cloudbuild.yaml`.
-3. У substitutions тригера задайте Firebase Web App значення для
+3. У **Edit trigger → Substitution variables** задай усі чотири значення з
+   Firebase Console → Project settings → Web app config:
    `_NEXT_PUBLIC_FIREBASE_API_KEY`, `_NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`,
    `_NEXT_PUBLIC_FIREBASE_PROJECT_ID` і `_NEXT_PUBLIC_FIREBASE_APP_ID`.
-   Це публічна клієнтська конфігурація, яка вбудовується під час build.
+   Cloud Build не читає локальний `.env.local`; ці публічні значення
+   вбудовуються в клієнтський bundle під час build.
 4. Service account тригера має право `roles/artifactregistry.writer`,
    `roles/run.admin` і `roles/iam.serviceAccountUser` для
    `aerosys-cloud-run@PROJECT_ID.iam.gserviceaccount.com`.
