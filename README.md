@@ -52,13 +52,9 @@ export REPOSITORY="your-artifact-registry-repository"
 IMAGE="${REGION}-docker.pkg.dev/${PROJECT_ID}/${REPOSITORY}/aerosys:latest"
 
 gcloud auth configure-docker "${REGION}-docker.pkg.dev"
-docker build \
-  --build-arg NEXT_PUBLIC_FIREBASE_API_KEY="your-firebase-api-key" \
-  --build-arg NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN="your-project.firebaseapp.com" \
-  --build-arg NEXT_PUBLIC_FIREBASE_PROJECT_ID="${PROJECT_ID}" \
-  --build-arg NEXT_PUBLIC_FIREBASE_APP_ID="your-firebase-app-id" \
-  -t "${IMAGE}" .
-docker push "${IMAGE}"
+gcloud builds submit \
+  --config=cloudbuild.yaml \
+  --substitutions="_REGION=${REGION},_REPOSITORY=${REPOSITORY},_SERVICE=aerosys,_TAG=latest,_NEXT_PUBLIC_FIREBASE_API_KEY=your-firebase-api-key,_NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=your-project.firebaseapp.com,_NEXT_PUBLIC_FIREBASE_PROJECT_ID=${PROJECT_ID},_NEXT_PUBLIC_FIREBASE_APP_ID=your-firebase-app-id"
 
 gcloud run deploy aerosys \
   --image "${IMAGE}" \
