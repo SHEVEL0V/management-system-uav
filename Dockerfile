@@ -15,34 +15,33 @@ ARG NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN
 ARG NEXT_PUBLIC_FIREBASE_PROJECT_ID
 ARG NEXT_PUBLIC_FIREBASE_APP_ID
 
-ENV NEXT_PUBLIC_FIREBASE_API_KEY=${NEXT_PUBLIC_FIREBASE_API_KEY}
-ENV NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN}
-ENV NEXT_PUBLIC_FIREBASE_PROJECT_ID=${NEXT_PUBLIC_FIREBASE_PROJECT_ID}
-ENV NEXT_PUBLIC_FIREBASE_APP_ID=${NEXT_PUBLIC_FIREBASE_APP_ID}
+ENV NEXT_PUBLIC_FIREBASE_API_KEY=${NEXT_PUBLIC_FIREBASE_API_KEY} \
+    NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN=${NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN} \
+    NEXT_PUBLIC_FIREBASE_PROJECT_ID=${NEXT_PUBLIC_FIREBASE_PROJECT_ID} \
+    NEXT_PUBLIC_FIREBASE_APP_ID=${NEXT_PUBLIC_FIREBASE_APP_ID}
 
 RUN if [ -z "$NEXT_PUBLIC_FIREBASE_API_KEY" ] \
-  || [ -z "$NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN" ] \
-  || [ -z "$NEXT_PUBLIC_FIREBASE_PROJECT_ID" ] \
-  || [ -z "$NEXT_PUBLIC_FIREBASE_APP_ID" ]; then \
-  echo "Missing Firebase build args. Set the four NEXT_PUBLIC_FIREBASE_* substitutions in the Cloud Build trigger." >&2; \
-  exit 1; \
-  fi && bun run lint && bun run build
+    || [ -z "$NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN" ] \
+    || [ -z "$NEXT_PUBLIC_FIREBASE_PROJECT_ID" ] \
+    || [ -z "$NEXT_PUBLIC_FIREBASE_APP_ID" ]; then \
+    echo "Missing Firebase build args. Set the four NEXT_PUBLIC_FIREBASE_* substitutions in the Cloud Build trigger." >&2; \
+    exit 1; \
+    fi && bun run lint && bun run build
 
 RUN mkdir -p .next/standalone/.next \
-  && cp -a public .next/standalone/public \
-  && cp -a .next/static .next/standalone/.next/static
+    && cp -a public .next/standalone/public \
+    && cp -a .next/static .next/standalone/.next/static
 
-FROM node:22-alpine AS runner
+FROM oven/bun:1.5.0-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production \
-  HOSTNAME=0.0.0.0 \
-  PORT=8080
+    NEXT_TELEMETRY_DISABLED=1 \
+    HOSTNAME=0.0.0.0 \
+    PORT=8080
 
-COPY --from=builder --chown=node:node /app/.next/standalone ./
+COPY --from=builder --chown=bun:bun /app/.next/standalone ./
 
-USER node
-RUN mkdir -p .next/cache
-
+USER bun
 EXPOSE 8080
-CMD ["node", "server.js"]
+CMD ["bun", "server.js"]
