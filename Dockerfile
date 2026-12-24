@@ -1,5 +1,6 @@
 FROM oven/bun:1.5.0-alpine AS base
 WORKDIR /app
+ENV NEXT_TELEMETRY_DISABLED=1
 
 FROM base AS dependencies
 COPY package.json bun.lock ./
@@ -27,20 +28,21 @@ RUN if [ -z "$NEXT_PUBLIC_FIREBASE_API_KEY" ] \
   exit 1; \
   fi && bun run lint && bun run build
 
+RUN mkdir -p .next/standalone/.next \
+  && cp -a public .next/standalone/public \
+  && cp -a .next/static .next/standalone/.next/static
+
 FROM node:22-alpine AS runner
 WORKDIR /app
 
 ENV NODE_ENV=production \
-  NEXT_TELEMETRY_DISABLED=1 \
   HOSTNAME=0.0.0.0 \
   PORT=8080
 
-COPY --from=builder --chown=node:node /app/public ./public
 COPY --from=builder --chown=node:node /app/.next/standalone ./
-COPY --from=builder --chown=node:node /app/.next/static ./.next/static
-
-RUN mkdir -p .next/cache && chown -R node:node .next/cache
 
 USER node
+RUN mkdir -p .next/cache
+
 EXPOSE 8080
 CMD ["node", "server.js"]
