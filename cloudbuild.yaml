@@ -11,13 +11,13 @@ steps:
       - --build-arg
       - NEXT_PUBLIC_FIREBASE_APP_ID=${_NEXT_PUBLIC_FIREBASE_APP_ID}
       - --tag
-      - ${_AR_HOSTNAME}/${_AR_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID
+      - ${_AR_HOSTNAME}/$PROJECT_ID/${_AR_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID
       - .
 
   - name: gcr.io/cloud-builders/docker
     args:
       - push
-      - ${_AR_HOSTNAME}/${_AR_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID
+      - ${_AR_HOSTNAME}/$PROJECT_ID/${_AR_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID
 
   - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     entrypoint: gcloud
@@ -25,22 +25,20 @@ steps:
       - run
       - deploy
       - ${_SERVICE_NAME}
-      - --project=${_AR_PROJECT_ID}
+      - --project=$PROJECT_ID
       - --region=${_DEPLOY_REGION}
-      - --platform=${_PLATFORM}
-      - --image=${_AR_HOSTNAME}/${_AR_PROJECT_ID}/${_AR_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID
-      - --clear-base-image
-      - --service-account=aerosys-cloud-run@${_AR_PROJECT_ID}.iam.gserviceaccount.com
-      - --set-env-vars=GOOGLE_CLOUD_PROJECT=${_AR_PROJECT_ID},FIRESTORE_DATABASE_ID=service-db
+      - --platform=managed
+      - --image=${_AR_HOSTNAME}/$PROJECT_ID/${_AR_REPOSITORY}/${_SERVICE_NAME}:$BUILD_ID
+      - --service-account=aerosys-cloud-run@$PROJECT_ID.iam.gserviceaccount.com
+      - --set-env-vars=GOOGLE_CLOUD_PROJECT=$PROJECT_ID,FIRESTORE_DATABASE_ID=${_FIRESTORE_DATABASE_ID}
       - --allow-unauthenticated
 
 substitutions:
   _AR_HOSTNAME: europe-west1-docker.pkg.dev
-  _AR_PROJECT_ID: dev-balu
   _AR_REPOSITORY: cloud-run-source-deploy
   _DEPLOY_REGION: europe-west1
-  _PLATFORM: managed
   _SERVICE_NAME: aerosys
+  _FIRESTORE_DATABASE_ID: service-db
   _NEXT_PUBLIC_FIREBASE_API_KEY: ""
   _NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ""
   _NEXT_PUBLIC_FIREBASE_PROJECT_ID: ""
