@@ -25,7 +25,7 @@ RUN if [ -z "$NEXT_PUBLIC_FIREBASE_API_KEY" ] \
   || [ -z "$NEXT_PUBLIC_FIREBASE_APP_ID" ]; then \
   echo "Pass all NEXT_PUBLIC_FIREBASE_* values with Docker build args." >&2; \
   exit 1; \
-  fi && bun run build
+  fi && bun run lint && bun run build
 
 FROM node:22-alpine AS runner
 WORKDIR /app
