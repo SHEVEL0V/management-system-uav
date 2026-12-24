@@ -62,24 +62,24 @@ export default function AppProviders({
         palette: {
           mode,
           primary: {
-            main: mode === "dark" ? "#8fa8ff" : "#3155c9",
-            contrastText: mode === "dark" ? "#11152a" : "#ffffff",
+            main: mode === "dark" ? "#9db2ff" : "#405de6",
+            contrastText: mode === "dark" ? "#0c1225" : "#ffffff",
           },
           background: {
-            default: mode === "dark" ? "#0d1017" : "#f5f6f8",
-            paper: mode === "dark" ? "#171b24" : "#ffffff",
+            default: mode === "dark" ? "#0b0f17" : "#f4f6fa",
+            paper: mode === "dark" ? "#121824" : "#ffffff",
           },
           text: {
-            primary: mode === "dark" ? "#f1f3f8" : "#171a21",
-            secondary: mode === "dark" ? "#9da6b8" : "#697184",
+            primary: mode === "dark" ? "#f4f6fb" : "#171c2a",
+            secondary: mode === "dark" ? "#9ca7ba" : "#687286",
           },
-          divider: mode === "dark" ? "#2a3040" : "#dde1e8",
+          divider: mode === "dark" ? "#252d3b" : "#e2e7ef",
         },
-        shape: { borderRadius: 12 },
+        shape: { borderRadius: 16 },
         typography: {
           fontFamily:
             'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
-          button: { fontWeight: 700 },
+          button: { fontWeight: 650, textTransform: "none" },
         },
       }),
     [mode],

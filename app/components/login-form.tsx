@@ -7,19 +7,20 @@ import {
   Box,
   Button,
   Checkbox,
+  Chip,
   CircularProgress,
   Container,
   FormControlLabel,
   IconButton,
   InputAdornment,
   Link,
+  Paper,
   Stack,
   TextField,
   Typography,
 } from "@mui/material";
 import ArrowForward from "@mui/icons-material/ArrowForward";
 import DarkModeOutlined from "@mui/icons-material/DarkModeOutlined";
-import FlightTakeoff from "@mui/icons-material/FlightTakeoff";
 import LightModeOutlined from "@mui/icons-material/LightModeOutlined";
 import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
@@ -35,6 +36,7 @@ import {
 } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { useColorMode } from "@/app/providers";
+import BrandLogo from "@/app/components/brand-logo";
 
 function getAuthErrorMessage(error: unknown) {
   if (
@@ -56,6 +58,21 @@ function getAuthErrorMessage(error: unknown) {
         return "Не вдалося з’єднатися. Перевірте підключення до інтернету.";
       case "auth/invalid-email":
         return "Перевірте формат електронної адреси.";
+      case "auth/missing-email":
+        return "Введіть адресу електронної пошти.";
+      case "auth/invalid-api-key":
+      case "auth/app-not-authorized":
+        return "Перевірте Firebase API key і налаштування вебзастосунку.";
+      case "auth/project-not-found":
+      case "auth/configuration-not-found":
+        return "Firebase Authentication не налаштовано для цього проєкту.";
+      case "auth/unauthorized-continue-uri":
+      case "auth/invalid-continue-uri":
+        return "Домен посилання не дозволений у налаштуваннях Firebase Authentication.";
+      case "auth/expired-action-code":
+        return "Посилання прострочене. Запросіть нове.";
+      case "auth/invalid-action-code":
+        return "Посилання недійсне або вже використане. Запросіть нове.";
       case "auth/popup-closed-by-user":
         return "Вікно входу через Google було закрито.";
       case "auth/popup-blocked":
@@ -66,8 +83,11 @@ function getAuthErrorMessage(error: unknown) {
         return "Вхід через Google не увімкнено для цього проєкту Firebase.";
       case "auth/unauthorized-domain":
         return "Цей домен не дозволено для входу через Google.";
-      default:
-        return "Не вдалося виконати запит. Спробуйте ще раз.";
+      default: {
+        const code =
+          typeof error.code === "string" ? ` (${error.code})` : "";
+        return `Помилка Firebase Authentication${code}. Спробуйте ще раз або перевірте налаштування Firebase.`;
+      }
     }
   }
 
@@ -152,12 +172,14 @@ export default function LoginForm() {
         minHeight: "100svh",
         bgcolor: "background.default",
         color: "text.primary",
+        backgroundImage:
+          "radial-gradient(ellipse at 50% 40%, color-mix(in srgb, var(--mui-palette-primary-main) 7%, transparent), transparent 55%)",
       }}
     >
       <Container
         maxWidth={false}
         sx={{
-          height: "100svh",
+          minHeight: "100svh",
           px: { xs: 2.5, sm: 4 },
           display: "flex",
           flexDirection: "column",
@@ -173,19 +195,7 @@ export default function LoginForm() {
           }}
         >
           <Box sx={{ display: "flex", alignItems: "center", gap: 1.25 }}>
-            <Box
-              sx={{
-                width: 38,
-                height: 38,
-                display: "grid",
-                placeItems: "center",
-                borderRadius: 2,
-                bgcolor: "primary.main",
-                color: "primary.contrastText",
-              }}
-            >
-              <FlightTakeoff fontSize="small" />
-            </Box>
+            <BrandLogo width={40} height={40} />
             <Typography
               sx={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.12em" }}
             >
@@ -219,12 +229,41 @@ export default function LoginForm() {
             component="section"
             sx={{
               width: "100%",
-              maxWidth: 410,
+              maxWidth: 460,
             }}
             aria-labelledby="login-title"
           >
-            <Stack spacing={3.5}>
-              <Box>
+            <Paper
+              variant="outlined"
+              sx={{
+                p: { xs: 2.5, sm: 4 },
+                borderRadius: 3.5,
+                bgcolor: "background.paper",
+                borderColor: "divider",
+                boxShadow:
+                  mode === "dark"
+                    ? "0 24px 80px rgba(0,0,0,0.22)"
+                    : "0 24px 80px rgba(29,42,76,0.07)",
+              }}
+            >
+              <Stack spacing={3}>
+                <Box>
+                  <Chip
+                    label="ЗАХИЩЕНИЙ ДОСТУП"
+                    size="small"
+                    sx={{
+                      mb: 2,
+                      height: 24,
+                      color: "primary.main",
+                      bgcolor: "action.hover",
+                      "& .MuiChip-label": {
+                        px: 1.1,
+                        fontSize: 9,
+                        fontWeight: 750,
+                        letterSpacing: "0.08em",
+                      },
+                    }}
+                  />
                 <Typography
                   id="login-title"
                   component="h1"
@@ -232,7 +271,7 @@ export default function LoginForm() {
                     fontSize: { xs: 32, sm: 38 },
                     lineHeight: 1.15,
                     fontWeight: 750,
-                    letterSpacing: "-0.035em",
+                    letterSpacing: "-0.045em",
                   }}
                 >
                   {resetMode ? "Відновлення доступу" : "Вхід до системи"}
@@ -245,9 +284,9 @@ export default function LoginForm() {
                     ? "Вкажіть адресу — ми надішлемо посилання для скидання пароля."
                     : "Увійдіть до обліку й технічного обслуговування БПЛА."}
                 </Typography>
-              </Box>
+                </Box>
 
-              <Box component="form" onSubmit={handleSubmit} noValidate>
+                <Box component="form" onSubmit={handleSubmit} noValidate>
                 <Stack spacing={2}>
                   {errorMessage && (
                     <Alert
@@ -269,9 +308,17 @@ export default function LoginForm() {
                         size="large"
                         fullWidth
                         disabled={isSubmitting}
-                        startIcon={<Google />}
+                        startIcon={<Google sx={{ color: "#4285F4" }} />}
                         onClick={handleGoogleSignIn}
-                        sx={{ minHeight: 52 }}
+                        sx={{
+                          minHeight: 50,
+                          borderColor: "divider",
+                          color: "text.primary",
+                          "&:hover": {
+                            borderColor: "text.secondary",
+                            bgcolor: "action.hover",
+                          },
+                        }}
                       >
                         Продовжити через Google
                       </Button>
@@ -405,7 +452,7 @@ export default function LoginForm() {
                         <ArrowForward />
                       )
                     }
-                    sx={{ minHeight: 52, mt: 0.5 }}
+                    sx={{ minHeight: 50, mt: 0.5, borderRadius: 2 }}
                   >
                     {isSubmitting
                       ? "Зачекайте…"
@@ -428,8 +475,9 @@ export default function LoginForm() {
                     </Button>
                   )}
                 </Stack>
-              </Box>
-            </Stack>
+                </Box>
+              </Stack>
+            </Paper>
           </Box>
         </Box>
 

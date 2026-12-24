@@ -1,8 +1,8 @@
 "use client";
 
-import { useEffect, useState, type ReactNode } from "react";
-import { useRouter } from "next/navigation";
+import { Suspense, useEffect, useState, type ReactNode } from "react";
 import Link from "next/link";
+import { usePathname, useRouter } from "next/navigation";
 import {
   AppBar,
   Avatar,
@@ -28,12 +28,13 @@ import MenuOutlined from "@mui/icons-material/MenuOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import DarkModeOutlined from "@mui/icons-material/DarkModeOutlined";
 import LightModeOutlined from "@mui/icons-material/LightModeOutlined";
-import FlightTakeoff from "@mui/icons-material/FlightTakeoff";
 import { onAuthStateChanged, signOut } from "firebase/auth";
+import type { User } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { useColorMode } from "@/app/providers";
+import BrandLogo from "@/app/components/brand-logo";
 
-const drawerWidth = 248;
+const drawerWidth = 256;
 
 const navigation = [
   { label: "Огляд", href: "/dashboard", icon: DashboardOutlined },
@@ -43,20 +44,210 @@ const navigation = [
   { label: "Користувачі", href: "/dashboard/users", icon: PeopleOutlined },
 ];
 
+function NavigationList({ onNavigate }: { onNavigate: () => void }) {
+  const pathname = usePathname();
+
+  return (
+    <List disablePadding>
+      {navigation.map((item) => {
+        const Icon = item.icon;
+        const selected =
+          item.href === "/dashboard"
+            ? pathname === item.href
+            : pathname.startsWith(item.href);
+
+        return (
+          <ListItemButton
+            key={item.href}
+            component={Link}
+            href={item.href}
+            selected={selected}
+            onClick={onNavigate}
+            sx={{
+              minHeight: 44,
+              px: 1.5,
+              mb: 0.5,
+              borderRadius: 2,
+              color: selected ? "primary.main" : "text.secondary",
+              "& .MuiListItemIcon-root": {
+                color: "inherit",
+              },
+              "&.Mui-selected": {
+                bgcolor: "action.selected",
+                color: "primary.main",
+              },
+              "&.Mui-selected:hover": {
+                bgcolor: "action.selected",
+              },
+            }}
+          >
+            <ListItemIcon sx={{ minWidth: 38 }}>
+              <Icon fontSize="small" />
+            </ListItemIcon>
+            <ListItemText
+              primary={item.label}
+              slotProps={{
+                primary: {
+                  sx: {
+                    fontSize: 13,
+                    fontWeight: selected ? 700 : 550,
+                  },
+                },
+              }}
+            />
+          </ListItemButton>
+        );
+      })}
+    </List>
+  );
+}
+
+function NavigationFallback() {
+  return <Box sx={{ height: 224 }} />;
+}
+
+function Sidebar({
+  onNavigate,
+  user,
+  onLogout,
+}: {
+  onNavigate: () => void;
+  user: User | null;
+  onLogout: () => void;
+}) {
+  const name = user?.displayName || user?.email || "Адміністратор";
+  const initial = name.charAt(0).toLocaleUpperCase("uk");
+
+  return (
+    <Box
+      sx={{
+        height: "100%",
+        display: "flex",
+        flexDirection: "column",
+        px: 2,
+        py: 2.5,
+      }}
+    >
+      <Box
+        sx={{
+          display: "flex",
+          alignItems: "center",
+          gap: 1.25,
+          px: 0.75,
+          mb: 4.5,
+        }}
+      >
+        <BrandLogo width={40} height={40} />
+        <Box>
+          <Typography
+            sx={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.14em" }}
+          >
+            AEROSYS
+          </Typography>
+          <Typography
+            color="text.secondary"
+            sx={{ mt: 0.25, fontSize: 9, letterSpacing: "0.12em" }}
+          >
+            FLEET OPERATIONS
+          </Typography>
+        </Box>
+      </Box>
+
+      <Typography
+        color="text.secondary"
+        sx={{ px: 1.5, mb: 1, fontSize: 10, fontWeight: 700, letterSpacing: "0.12em" }}
+      >
+        РОБОЧИЙ ПРОСТІР
+      </Typography>
+      <Suspense fallback={<NavigationFallback />}>
+        <NavigationList onNavigate={onNavigate} />
+      </Suspense>
+
+      <Box sx={{ mt: "auto" }}>
+        <ListItemButton
+          component={Link}
+          href="/dashboard/settings"
+          onClick={onNavigate}
+          sx={{
+            minHeight: 44,
+            px: 1.5,
+            mb: 0.5,
+            borderRadius: 2,
+            color: "text.secondary",
+          }}
+        >
+          <ListItemIcon sx={{ minWidth: 38, color: "inherit" }}>
+            <SettingsOutlined fontSize="small" />
+          </ListItemIcon>
+          <ListItemText
+            primary="Налаштування"
+            slotProps={{ primary: { sx: { fontSize: 13, fontWeight: 550 } } }}
+          />
+        </ListItemButton>
+
+        <Box
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            gap: 1.25,
+            mt: 2,
+            pt: 2,
+            px: 0.75,
+            borderTop: 1,
+            borderColor: "divider",
+          }}
+        >
+          <Avatar
+            sx={{
+              width: 36,
+              height: 36,
+              bgcolor: "action.selected",
+              color: "primary.main",
+              fontSize: 13,
+              fontWeight: 700,
+            }}
+          >
+            {initial}
+          </Avatar>
+          <Box sx={{ minWidth: 0, flex: 1 }}>
+            <Typography noWrap sx={{ fontSize: 12, fontWeight: 650 }}>
+              {name}
+            </Typography>
+            <Typography color="text.secondary" sx={{ fontSize: 10 }}>
+              Обліковий запис
+            </Typography>
+          </Box>
+          <Tooltip title="Вийти">
+            <IconButton
+              size="small"
+              onClick={onLogout}
+              aria-label="Вийти з облікового запису"
+            >
+              <LogoutOutlined fontSize="small" />
+            </IconButton>
+          </Tooltip>
+        </Box>
+      </Box>
+    </Box>
+  );
+}
+
 export default function DashboardLayout({
   children,
 }: Readonly<{ children: ReactNode }>) {
   const router = useRouter();
   const { mode, toggleMode } = useColorMode();
   const [mobileOpen, setMobileOpen] = useState(false);
+  const [user, setUser] = useState<User | null>(null);
   const [authorized, setAuthorized] = useState(false);
 
   useEffect(() => {
-    const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (user) => {
-      if (!user) {
+    const unsubscribe = onAuthStateChanged(getFirebaseAuth(), (currentUser) => {
+      if (!currentUser) {
         router.replace("/");
         return;
       }
+      setUser(currentUser);
       setAuthorized(true);
     });
 
@@ -68,88 +259,6 @@ export default function DashboardLayout({
     router.replace("/");
   }
 
-  const drawer = (
-    <Box
-      sx={{
-        height: "100%",
-        display: "flex",
-        flexDirection: "column",
-        px: 1.5,
-        py: 2,
-      }}
-    >
-      <Box sx={{ display: "flex", alignItems: "center", gap: 1.25, px: 1, mb: 3 }}>
-        <Box
-          sx={{
-            width: 40,
-            height: 40,
-            display: "grid",
-            placeItems: "center",
-            borderRadius: 2,
-            bgcolor: "primary.main",
-            color: "primary.contrastText",
-          }}
-        >
-          <FlightTakeoff />
-        </Box>
-        <Typography sx={{ fontWeight: 800, letterSpacing: "0.12em" }}>
-          AEROSYS
-        </Typography>
-      </Box>
-
-      <List sx={{ px: 0 }}>
-        {navigation.map((item) => {
-          const Icon = item.icon;
-          return (
-            <ListItemButton
-              key={item.href}
-              component={Link}
-              href={item.href}
-              onClick={() => setMobileOpen(false)}
-              sx={{ borderRadius: 2, mb: 0.5 }}
-            >
-              <ListItemIcon sx={{ minWidth: 42 }}>
-                <Icon fontSize="small" />
-              </ListItemIcon>
-              <ListItemText
-                primary={item.label}
-                slotProps={{
-                  primary: { sx: { fontSize: 14, fontWeight: 650 } },
-                }}
-              />
-            </ListItemButton>
-          );
-        })}
-      </List>
-
-      <Box sx={{ mt: "auto" }}>
-        <ListItemButton
-          component={Link}
-          href="/dashboard/settings"
-          onClick={() => setMobileOpen(false)}
-          sx={{ borderRadius: 2, mb: 0.5 }}
-        >
-          <ListItemIcon sx={{ minWidth: 42 }}>
-            <SettingsOutlined fontSize="small" />
-          </ListItemIcon>
-          <ListItemText
-            primary="Налаштування"
-            slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 650 } } }}
-          />
-        </ListItemButton>
-        <ListItemButton onClick={handleLogout} sx={{ borderRadius: 2 }}>
-          <ListItemIcon sx={{ minWidth: 42 }}>
-            <LogoutOutlined fontSize="small" />
-          </ListItemIcon>
-          <ListItemText
-            primary="Вийти"
-            slotProps={{ primary: { sx: { fontSize: 14, fontWeight: 650 } } }}
-          />
-        </ListItemButton>
-      </Box>
-    </Box>
-  );
-
   if (!authorized) {
     return (
       <Box
@@ -160,10 +269,18 @@ export default function DashboardLayout({
           bgcolor: "background.default",
         }}
       >
-        <CircularProgress size={28} />
+        <CircularProgress size={26} />
       </Box>
     );
   }
+
+  const sidebar = (
+    <Sidebar
+      onNavigate={() => setMobileOpen(false)}
+      user={user}
+      onLogout={handleLogout}
+    />
+  );
 
   return (
     <Box sx={{ minHeight: "100svh", bgcolor: "background.default" }}>
@@ -177,10 +294,11 @@ export default function DashboardLayout({
           "& .MuiDrawer-paper": {
             width: drawerWidth,
             boxSizing: "border-box",
+            bgcolor: "background.paper",
           },
         }}
       >
-        {drawer}
+        {sidebar}
       </Drawer>
 
       <Drawer
@@ -192,11 +310,12 @@ export default function DashboardLayout({
             boxSizing: "border-box",
             borderRight: 1,
             borderColor: "divider",
+            bgcolor: "background.paper",
           },
         }}
         open
       >
-        {drawer}
+        {sidebar}
       </Drawer>
 
       <Box
@@ -216,17 +335,37 @@ export default function DashboardLayout({
             borderColor: "divider",
           }}
         >
-          <Toolbar sx={{ justifyContent: "space-between" }}>
-            <IconButton
-              sx={{ display: { xs: "inline-flex", md: "none" } }}
-              onClick={() => setMobileOpen(true)}
-              aria-label="Відкрити меню"
-            >
-              <MenuOutlined />
-            </IconButton>
-            <Typography sx={{ display: { xs: "none", md: "block" } }}>
-              Робочий простір
-            </Typography>
+          <Toolbar
+            sx={{
+              minHeight: { xs: 64, md: 72 },
+              px: { xs: 2.5, md: 4 },
+              justifyContent: "space-between",
+            }}
+          >
+            <Box sx={{ display: "flex", alignItems: "center", gap: 1.5 }}>
+              <IconButton
+                sx={{ display: { xs: "inline-flex", md: "none" } }}
+                onClick={() => setMobileOpen(true)}
+                aria-label="Відкрити меню"
+              >
+                <MenuOutlined />
+              </IconButton>
+              <Typography
+                color="text.secondary"
+                sx={{ fontSize: 12, display: { xs: "none", sm: "block" } }}
+              >
+                AEROSYS
+              </Typography>
+              <Typography
+                color="text.secondary"
+                sx={{ fontSize: 12, display: { xs: "none", sm: "block" } }}
+              >
+                /
+              </Typography>
+              <Typography sx={{ fontSize: 13, fontWeight: 650 }}>
+                Операційний центр
+              </Typography>
+            </Box>
 
             <Box sx={{ display: "flex", alignItems: "center", gap: 1 }}>
               <Tooltip
@@ -234,7 +373,14 @@ export default function DashboardLayout({
               >
                 <IconButton
                   onClick={toggleMode}
-                  sx={{ border: 1, borderColor: "divider" }}
+                  aria-label="Змінити тему"
+                  sx={{
+                    width: 38,
+                    height: 38,
+                    border: 1,
+                    borderColor: "divider",
+                    bgcolor: "background.paper",
+                  }}
                 >
                   {mode === "dark" ? (
                     <LightModeOutlined fontSize="small" />
@@ -243,7 +389,6 @@ export default function DashboardLayout({
                   )}
                 </IconButton>
               </Tooltip>
-              <Avatar sx={{ width: 36, height: 36 }}>А</Avatar>
             </Box>
           </Toolbar>
         </AppBar>
