@@ -34,12 +34,4 @@ steps:
       - --allow-unauthenticated
 
 substitutions:
-  _AR_HOSTNAME: europe-west1-docker.pkg.dev
-  _AR_REPOSITORY: cloud-run-source-deploy
-  _DEPLOY_REGION: europe-west1
-  _SERVICE_NAME: aerosys
   _FIRESTORE_DATABASE_ID: service-db
-  _NEXT_PUBLIC_FIREBASE_API_KEY: ""
-  _NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN: ""
-  _NEXT_PUBLIC_FIREBASE_PROJECT_ID: ""
-  _NEXT_PUBLIC_FIREBASE_APP_ID: ""
