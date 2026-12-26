@@ -6,6 +6,7 @@ import {
   initializeApp,
   type App,
 } from "firebase-admin/app";
+import { getAuth, type Auth } from "firebase-admin/auth";
 import { getFirestore } from "firebase-admin/firestore";
 
 const adminAppName = "aerosys-admin";
@@ -39,4 +40,8 @@ export function getAdminFirestore() {
   }
 
   return getFirestore(getFirebaseAdminApp(), databaseId);
+}
+
+export function getAdminAuth(): Auth {
+  return getAuth(getFirebaseAdminApp());
 }

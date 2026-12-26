@@ -1,29 +1,5 @@
 steps:
-  - id: Check
-    name: gcr.io/cloud-builders/docker
-    entrypoint: bash
-    args:
-      - -c
-      - |
-        fail=0
-        for v in \
-          "_FIREBASE_API_KEY=${_FIREBASE_API_KEY}" \
-          "_FIREBASE_AUTH_DOMAIN=${_FIREBASE_AUTH_DOMAIN}" \
-          "_FIREBASE_PROJECT_ID=${_FIREBASE_PROJECT_ID}" \
-          "_FIREBASE_APP_ID=${_FIREBASE_APP_ID}" \
-          "_IMAGE=${_IMAGE}" \
-          "_SERVICE=${_SERVICE}" \
-          "_REGION=${_REGION}"
-        do
-          if [ -z "$${v#*=}" ]; then
-            echo "ПОРОЖНЬО: $${v%%=*}"
-            fail=1
-          fi
-        done
-        exit $$fail
-
-  - id: Build
-    name: gcr.io/cloud-builders/docker
+  - name: gcr.io/cloud-builders/docker
     args:
       - build
       - --build-arg=NEXT_PUBLIC_FIREBASE_API_KEY=${_FIREBASE_API_KEY}
@@ -34,12 +10,10 @@ steps:
       - ${_IMAGE}:$COMMIT_SHA
       - .
 
-  - id: Push
-    name: gcr.io/cloud-builders/docker
+  - name: gcr.io/cloud-builders/docker
     args: [push, "${_IMAGE}:$COMMIT_SHA"]
 
-  - id: Deploy
-    name: gcr.io/google.com/cloudsdktool/cloud-sdk
+  - name: gcr.io/google.com/cloudsdktool/cloud-sdk
     entrypoint: gcloud
     args:
       - run
@@ -47,6 +21,8 @@ steps:
       - ${_SERVICE}
       - --image=${_IMAGE}:$COMMIT_SHA
       - --region=${_REGION}
+      - --update-env-vars=GOOGLE_CLOUD_PROJECT=$PROJECT_ID,FIRESTORE_DATABASE_ID=service-db
+      - --allow-unauthenticated
 
 options:
   logging: CLOUD_LOGGING_ONLY

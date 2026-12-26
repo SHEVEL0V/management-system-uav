@@ -29,6 +29,18 @@ Firestore.
 через ADC один раз і повертає Firestore для бази з `FIRESTORE_DATABASE_ID`.
 Модуль захищено від імпорту в клієнтський bundle.
 
+Після входу браузер обмінює Firebase ID token на серверну сесію. Dashboard
+перевіряє HttpOnly session cookie через Firebase Admin на сервері; клієнтська
+перевірка Firebase Auth сама по собі не вважається захистом маршруту. Доступ
+додатково обмежений Firebase custom claim `admin: true`; щоб надати його UID,
+виконайте `GOOGLE_CLOUD_PROJECT=<project-id> bun scripts/grant-admin.mjs <uid>`
+від довіреного облікового запису з правом керувати Firebase Authentication.
+Після зміни custom claims користувач має увійти знову. Сесія триває 12 годин або
+5 днів із «Запам’ятати мене». У Firebase Console також увімкніть
+**Authentication → Settings → User account management → Email enumeration
+protection**. Форма відновлення пароля не розкриває, чи існує обліковий запис із
+введеною адресою.
+
 ## Запуск
 
 ```bash
@@ -51,10 +63,11 @@ bun run dev
    GitHub repository `SHEVEL0V/Management-System-UAV` і створіть trigger для
    push у branch `^main$`, використовуючи конфігураційний файл
    `cloudbuild.yaml`.
-3. У **Edit trigger → Substitution variables** задай усі чотири значення з
+3. У **Edit trigger → Substitution variables** задай змінні з
    Firebase Console → Project settings → Web app config:
-   `_NEXT_PUBLIC_FIREBASE_API_KEY`, `_NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`,
-   `_NEXT_PUBLIC_FIREBASE_PROJECT_ID` і `_NEXT_PUBLIC_FIREBASE_APP_ID`.
+   `_FIREBASE_API_KEY`, `_FIREBASE_AUTH_DOMAIN`, `_FIREBASE_PROJECT_ID` і
+   `_FIREBASE_APP_ID`. Також задай `_IMAGE` (повний шлях до Artifact Registry
+   image), `_SERVICE` (назва Cloud Run service) і `_REGION`.
    Cloud Build не читає локальний `.env.local`; ці публічні значення
    вбудовуються в клієнтський bundle під час build.
 4. Service account тригера має право `roles/artifactregistry.writer`,
@@ -62,7 +75,11 @@ bun run dev
    `aerosys-cloud-run@PROJECT_ID.iam.gserviceaccount.com`.
 
 Cloud Build trigger substitutions мають збігатися з назвами у `cloudbuild.yaml`;
-файл використовує Artifact Registry та регіон Cloud Run, задані в trigger.
-Cloud Run service account має мати `roles/datastore.user`. Не додавайте ключ
-service account до репозиторію чи образу: Firebase Admin використовує
-Application Default Credentials від service identity Cloud Run.
+файл використовує Artifact Registry та регіон Cloud Run, задані в trigger, і
+передає Cloud Run `GOOGLE_CLOUD_PROJECT` із проєкту збірки. Service identity
+Cloud Run має мати `roles/datastore.user` для Firestore і Firebase Authentication
+дозвіл на створення session cookies та перевірку користувача (наприклад,
+`roles/firebaseauth.admin` або еквівалентний custom role із мінімальними
+потрібними permissions). Не додавайте ключ service account до репозиторію чи
+образу: Firebase Admin використовує Application Default Credentials від service
+identity Cloud Run.

@@ -26,23 +26,60 @@ import Visibility from "@mui/icons-material/Visibility";
 import VisibilityOff from "@mui/icons-material/VisibilityOff";
 import Google from "@mui/icons-material/Google";
 import {
-  browserLocalPersistence,
-  browserSessionPersistence,
+  inMemoryPersistence,
   GoogleAuthProvider,
   sendPasswordResetEmail,
   setPersistence,
   signInWithPopup,
   signInWithEmailAndPassword,
+  signOut,
+  type User,
 } from "firebase/auth";
 import { getFirebaseAuth } from "@/lib/firebase";
 import { useColorMode } from "@/app/providers";
 import BrandLogo from "@/app/components/brand-logo";
+
+const passwordResetMessage =
+  "Якщо обліковий запис із цією адресою існує, інструкції для відновлення надіслано.";
+const accessDeniedMessage =
+  "Цей обліковий запис не має доступу до панелі керування.";
+const sessionErrorMessage =
+  "Не вдалося створити захищену сесію. Спробуйте увійти ще раз.";
+
+async function establishServerSession(
+  user: User,
+  rememberMe: boolean,
+): Promise<void> {
+  const auth = getFirebaseAuth();
+
+  try {
+    const idToken = await user.getIdToken();
+    const response = await fetch("/api/auth/session", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ idToken, rememberMe }),
+    });
+
+    if (response.status === 403) throw new Error(accessDeniedMessage);
+    if (!response.ok) throw new Error(sessionErrorMessage);
+  } finally {
+    await signOut(auth);
+  }
+}
 
 function getAuthErrorMessage(error: unknown) {
   if (
     error instanceof Error &&
     error.message.startsWith("Не задано параметри Firebase:")
   ) {
+    return error.message;
+  }
+
+  if (error instanceof Error && error.message === sessionErrorMessage) {
+    return error.message;
+  }
+
+  if (error instanceof Error && error.message === accessDeniedMessage) {
     return error.message;
   }
 
@@ -118,15 +155,15 @@ export default function LoginForm() {
 
       if (resetMode) {
         await sendPasswordResetEmail(auth, email.trim());
-        setSuccessMessage(
-          "Посилання для скидання пароля надіслано на вашу пошту.",
-        );
+        setSuccessMessage(passwordResetMessage);
       } else {
-        await setPersistence(
+        await setPersistence(auth, inMemoryPersistence);
+        const credential = await signInWithEmailAndPassword(
           auth,
-          rememberMe ? browserLocalPersistence : browserSessionPersistence,
+          email.trim(),
+          password,
         );
-        await signInWithEmailAndPassword(auth, email.trim(), password);
+        await establishServerSession(credential.user, rememberMe);
         router.replace("/dashboard");
       }
     } catch (error) {
@@ -137,7 +174,7 @@ export default function LoginForm() {
         "code" in error &&
         error.code === "auth/user-not-found"
       ) {
-        setErrorMessage("Обліковий запис із цією адресою не знайдено.");
+        setSuccessMessage(passwordResetMessage);
       } else {
         setErrorMessage(getAuthErrorMessage(error));
       }
@@ -153,11 +190,12 @@ export default function LoginForm() {
 
     try {
       const auth = getFirebaseAuth();
-      await setPersistence(
+      await setPersistence(auth, inMemoryPersistence);
+      const credential = await signInWithPopup(
         auth,
-        rememberMe ? browserLocalPersistence : browserSessionPersistence,
+        new GoogleAuthProvider(),
       );
-      await signInWithPopup(auth, new GoogleAuthProvider());
+      await establishServerSession(credential.user, rememberMe);
       router.replace("/dashboard");
     } catch (error) {
       setErrorMessage(getAuthErrorMessage(error));

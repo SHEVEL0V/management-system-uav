@@ -14,6 +14,7 @@ import HandymanOutlined from "@mui/icons-material/HandymanOutlined";
 import TrendingUpOutlined from "@mui/icons-material/TrendingUpOutlined";
 import AddOutlined from "@mui/icons-material/AddOutlined";
 import BrandLogo from "@/app/components/brand-logo";
+import { requireUser } from "@/lib/session";
 
 const metrics = [
   {
@@ -46,7 +47,9 @@ const metrics = [
   },
 ];
 
-export default function DashboardPage() {
+export default async function DashboardPage() {
+  await requireUser();
+
   return (
     <Box
       component="section"

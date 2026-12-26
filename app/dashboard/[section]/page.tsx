@@ -1,4 +1,5 @@
 import { Box, Card, CardContent, Chip, Typography } from "@mui/material";
+import { requireUser } from "@/lib/session";
 
 const titles: Record<string, string> = {
   drones: "БПЛА",
@@ -13,6 +14,7 @@ export default async function DashboardSection({
 }: {
   params: Promise<{ section: string }>;
 }) {
+  await requireUser();
   const { section } = await params;
   const title = titles[section] ?? "Розділ";
 
