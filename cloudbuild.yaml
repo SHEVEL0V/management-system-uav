@@ -8,7 +8,7 @@ steps:
       - --build-arg=NEXT_PUBLIC_FIREBASE_APP_ID=${_NEXT_PUBLIC_FIREBASE_APP_ID}
       - -t
       - ${_IMAGE}:$COMMIT_SHA
-      - .x
+      - .
 
   - name: gcr.io/cloud-builders/docker
     args: [push, "${_IMAGE}:$COMMIT_SHA"]
