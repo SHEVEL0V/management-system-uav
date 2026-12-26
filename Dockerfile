@@ -24,7 +24,7 @@ RUN if [ -z "$NEXT_PUBLIC_FIREBASE_API_KEY" ] \
     || [ -z "$NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN" ] \
     || [ -z "$NEXT_PUBLIC_FIREBASE_PROJECT_ID" ] \
     || [ -z "$NEXT_PUBLIC_FIREBASE_APP_ID" ]; then \
-    echo "Missing Firebase build args. Set _FIREBASE_API_KEY, _FIREBASE_AUTH_DOMAIN, _FIREBASE_PROJECT_ID, and _FIREBASE_APP_ID in the Cloud Build trigger." >&2; \
+    echo "Missing Firebase build args. Set _NEXT_PUBLIC_FIREBASE_API_KEY, _NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN, _NEXT_PUBLIC_FIREBASE_PROJECT_ID, and _NEXT_PUBLIC_FIREBASE_APP_ID in the Cloud Build trigger." >&2; \
     exit 1; \
     fi && bun run lint && bun run build
 

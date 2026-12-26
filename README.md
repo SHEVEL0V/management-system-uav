@@ -65,8 +65,9 @@ bun run dev
    `cloudbuild.yaml`.
 3. У **Edit trigger → Substitution variables** задай змінні з
    Firebase Console → Project settings → Web app config:
-   `_FIREBASE_API_KEY`, `_FIREBASE_AUTH_DOMAIN`, `_FIREBASE_PROJECT_ID` і
-   `_FIREBASE_APP_ID`. Також задай `_IMAGE` (повний шлях до Artifact Registry
+   `_NEXT_PUBLIC_FIREBASE_API_KEY`, `_NEXT_PUBLIC_FIREBASE_AUTH_DOMAIN`,
+   `_NEXT_PUBLIC_FIREBASE_PROJECT_ID` і `_NEXT_PUBLIC_FIREBASE_APP_ID`. Також
+   задай `_IMAGE` (повний шлях до Artifact Registry
    image), `_SERVICE` (назва Cloud Run service) і `_REGION`.
    Cloud Build не читає локальний `.env.local`; ці публічні значення
    вбудовуються в клієнтський bundle під час build.
