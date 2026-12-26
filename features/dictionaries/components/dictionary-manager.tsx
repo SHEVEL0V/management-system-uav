@@ -1,0 +1,592 @@
+"use client";
+
+import { useEffect, useMemo, useState } from "react";
+import {
+  Alert,
+  Box,
+  Button,
+  FormControl,
+  InputLabel,
+  MenuItem,
+  Paper,
+  Select,
+  Stack,
+  Table,
+  TableBody,
+  TableCell,
+  TableContainer,
+  TableHead,
+  TableRow,
+  TextField,
+  Typography,
+} from "@mui/material";
+import type { SelectChangeEvent } from "@mui/material/Select";
+import {
+  getAllDictionaryRecords,
+  getDictionaryRecords,
+  saveDictionaryRecord,
+} from "@/features/dictionaries/server/actions";
+import {
+  dictionaryKinds,
+  type DictionaryKind,
+  type DictionaryRecord,
+} from "@/features/dictionaries/types";
+
+const kindLabels: Record<DictionaryKind, string> = {
+  component: "Комплектуючі",
+  uavModel: "Моделі БПЛА",
+  unit: "Підрозділи",
+  stack: "Стеки",
+};
+
+const accountingStatusLabels = {
+  tracked: "На обліку",
+  brigade: "Бригадне майно",
+};
+
+type StackComponentDraft = {
+  componentId: string;
+  quantity: number;
+  position: string;
+};
+
+type DictionaryDraft = {
+  name: string;
+  nomenclatureCode: string;
+  category: string;
+  accountingStatus: "tracked" | "brigade";
+  trackingMode: "serialized" | "quantity";
+  note: string;
+  modelId: string;
+  components: StackComponentDraft[];
+};
+
+const initialDraft: DictionaryDraft = {
+  name: "",
+  nomenclatureCode: "",
+  category: "",
+  accountingStatus: "tracked",
+  trackingMode: "serialized",
+  note: "",
+  modelId: "",
+  components: [],
+};
+
+export default function DictionaryManager({
+  canManage,
+}: {
+  canManage: boolean;
+}) {
+  const [kind, setKind] = useState<DictionaryKind>("component");
+  const [records, setRecords] = useState<DictionaryRecord[]>([]);
+  const [allRecords, setAllRecords] = useState<
+    Partial<Record<DictionaryKind, DictionaryRecord[]>>
+  >({});
+  const [draft, setDraft] = useState<DictionaryDraft>(initialDraft);
+  const [editingId, setEditingId] = useState<string | null>(null);
+  const [isLoading, setIsLoading] = useState(true);
+  const [isSaving, setIsSaving] = useState(false);
+  const [errorMessage, setErrorMessage] = useState("");
+  const [successMessage, setSuccessMessage] = useState("");
+
+  useEffect(() => {
+    let active = true;
+
+    getAllDictionaryRecords()
+      .then((result) => {
+        if (!active) return;
+        if ("error" in result) throw new Error(result.error);
+        const loaded = result.recordsByKind;
+        setAllRecords(loaded);
+        setRecords(loaded[kind] ?? []);
+      })
+      .catch((error: unknown) => {
+        if (active) {
+          setErrorMessage(
+            error instanceof Error
+              ? error.message
+              : "Не вдалося завантажити довідники.",
+          );
+        }
+      })
+      .finally(() => {
+        if (active) setIsLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [kind]);
+
+  const activeComponents = useMemo(
+    () =>
+      (allRecords.component ?? []).filter((record) => record.active !== false),
+    [allRecords.component],
+  );
+  const activeModels = useMemo(
+    () =>
+      (allRecords.uavModel ?? []).filter((record) => record.active !== false),
+    [allRecords.uavModel],
+  );
+  const modelNames = useMemo(
+    () => new Map(activeModels.map((model) => [model.id, model.name])),
+    [activeModels],
+  );
+
+  function changeKind(event: SelectChangeEvent<DictionaryKind>) {
+    const nextKind = event.target.value as DictionaryKind;
+    setKind(nextKind);
+    setRecords(allRecords[nextKind] ?? []);
+    setEditingId(null);
+    setDraft(initialDraft);
+    setErrorMessage("");
+  }
+
+  async function reloadKind(targetKind = kind) {
+    const result = await getDictionaryRecords(targetKind);
+    if (result.error || !result.records) {
+      throw new Error(result.error || "Не вдалося оновити довідник.");
+    }
+
+    setRecords(result.records);
+    setAllRecords((current) => ({ ...current, [targetKind]: result.records }));
+  }
+
+  async function submitRecord(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    setIsSaving(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+
+    try {
+      const payload = {
+        ...draft,
+        kind,
+        ...(editingId ? { id: editingId } : {}),
+      };
+      const result = await saveDictionaryRecord(payload);
+      if (result.error) throw new Error(result.error);
+
+      await reloadKind();
+      setDraft(initialDraft);
+      setEditingId(null);
+      setSuccessMessage("Запис довідника збережено.");
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error ? error.message : "Не вдалося зберегти запис.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function startEditing(record: DictionaryRecord) {
+    setEditingId(record.id);
+    setDraft({
+      name: record.name,
+      nomenclatureCode: record.nomenclatureCode,
+      category: record.category,
+      accountingStatus: record.accountingStatus ?? "tracked",
+      trackingMode: record.trackingMode ?? "serialized",
+      note: record.note,
+      modelId: record.modelId ?? "",
+      components: record.components ?? [],
+    });
+    setSuccessMessage("");
+  }
+
+  async function toggleActive(record: DictionaryRecord) {
+    setIsSaving(true);
+    setErrorMessage("");
+    try {
+      const result = await saveDictionaryRecord({
+        ...record,
+        active: record.active === false,
+      });
+      if (result.error) {
+        throw new Error(result.error || "Не вдалося змінити статус запису.");
+      }
+      await reloadKind();
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Не вдалося змінити статус запису.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  function addStackComponent() {
+    setDraft((current) => ({
+      ...current,
+      components: [
+        ...current.components,
+        { componentId: "", quantity: 1, position: "" },
+      ],
+    }));
+  }
+
+  function updateStackComponent(
+    index: number,
+    patch: Partial<StackComponentDraft>,
+  ) {
+    setDraft((current) => ({
+      ...current,
+      components: current.components.map((component, componentIndex) =>
+        componentIndex === index ? { ...component, ...patch } : component,
+      ),
+    }));
+  }
+
+  return (
+    <Box
+      component="section"
+      sx={{
+        width: "100%",
+        maxWidth: 1600,
+        mx: "auto",
+        px: { xs: 2.5, md: 4, xl: 5 },
+        py: { xs: 3, md: 4.5 },
+      }}
+    >
+      <Typography
+        color="primary.main"
+        sx={{ mb: 1, fontSize: 10, fontWeight: 750, letterSpacing: "0.14em" }}
+      >
+        КАТАЛОГ ОБЛІКУ
+      </Typography>
+      <Typography component="h1" sx={{ fontSize: 34, fontWeight: 750 }}>
+        Довідники
+      </Typography>
+      <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
+        Каталог комплектуючих, моделей БПЛА, підрозділів і профілів комплектації.
+      </Typography>
+
+      <Stack spacing={2.5}>
+        {errorMessage && (
+          <Alert severity="error" onClose={() => setErrorMessage("")}>
+            {errorMessage}
+          </Alert>
+        )}
+        {successMessage && (
+          <Alert severity="success" onClose={() => setSuccessMessage("")}>
+            {successMessage}
+          </Alert>
+        )}
+
+        <FormControl sx={{ maxWidth: 360 }}>
+          <InputLabel id="dictionary-kind-label">Довідник</InputLabel>
+          <Select
+            labelId="dictionary-kind-label"
+            value={kind}
+            label="Довідник"
+            onChange={changeKind}
+          >
+            {dictionaryKinds.map((dictionaryKind) => (
+              <MenuItem key={dictionaryKind} value={dictionaryKind}>
+                {kindLabels[dictionaryKind]}
+              </MenuItem>
+            ))}
+          </Select>
+        </FormControl>
+
+        {canManage && (
+          <Paper
+            component="form"
+            variant="outlined"
+            onSubmit={submitRecord}
+            sx={{ p: { xs: 2, md: 3 } }}
+          >
+            <Stack spacing={2}>
+              <Typography sx={{ fontSize: 18, fontWeight: 700 }}>
+                {editingId ? "Редагування запису" : "Новий запис"}
+              </Typography>
+              <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+                <TextField
+                  label="Назва"
+                  value={draft.name}
+                  onChange={(event) =>
+                    setDraft({ ...draft, name: event.target.value })
+                  }
+                  required
+                  fullWidth
+                />
+                <TextField
+                  label="Номенклатурний код"
+                  value={draft.nomenclatureCode}
+                  onChange={(event) =>
+                    setDraft({
+                      ...draft,
+                      nomenclatureCode: event.target.value,
+                    })
+                  }
+                  fullWidth
+                />
+                {kind !== "unit" && kind !== "stack" && (
+                  <TextField
+                    label="Категорія"
+                    value={draft.category}
+                    onChange={(event) =>
+                      setDraft({ ...draft, category: event.target.value })
+                    }
+                    fullWidth
+                  />
+                )}
+              </Stack>
+
+              {(kind === "component" || kind === "uavModel") && (
+                <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+                  <FormControl fullWidth>
+                    <InputLabel id="accounting-status-label">
+                      Статус обліку
+                    </InputLabel>
+                    <Select
+                      labelId="accounting-status-label"
+                      value={draft.accountingStatus}
+                      label="Статус обліку"
+                      onChange={(event) =>
+                        setDraft({
+                          ...draft,
+                          accountingStatus: event.target.value as
+                            | "tracked"
+                            | "brigade",
+                        })
+                      }
+                    >
+                      <MenuItem value="tracked">
+                        {accountingStatusLabels.tracked}
+                      </MenuItem>
+                      <MenuItem value="brigade">
+                        {accountingStatusLabels.brigade}
+                      </MenuItem>
+                    </Select>
+                  </FormControl>
+                  {kind === "component" && (
+                    <FormControl fullWidth>
+                      <InputLabel id="tracking-mode-label">
+                        Спосіб обліку
+                      </InputLabel>
+                      <Select
+                        labelId="tracking-mode-label"
+                        value={draft.trackingMode}
+                        label="Спосіб обліку"
+                        onChange={(event) =>
+                          setDraft({
+                            ...draft,
+                            trackingMode: event.target.value as
+                              | "serialized"
+                              | "quantity",
+                          })
+                        }
+                      >
+                        <MenuItem value="serialized">
+                          За серійним номером
+                        </MenuItem>
+                        <MenuItem value="quantity">Кількісний</MenuItem>
+                      </Select>
+                    </FormControl>
+                  )}
+                </Stack>
+              )}
+
+              {kind === "stack" && (
+                <Stack spacing={1.5}>
+                  <FormControl fullWidth>
+                    <InputLabel id="uav-model-label">Модель БПЛА</InputLabel>
+                    <Select
+                      labelId="uav-model-label"
+                      value={draft.modelId}
+                      label="Модель БПЛА"
+                      onChange={(event) =>
+                        setDraft({ ...draft, modelId: event.target.value })
+                      }
+                      required
+                    >
+                      {activeModels.map((model) => (
+                        <MenuItem key={model.id} value={model.id}>
+                          {model.name}
+                        </MenuItem>
+                      ))}
+                    </Select>
+                  </FormControl>
+                  {draft.components.map((component, index) => (
+                    <Stack
+                      key={`${component.componentId}-${index}`}
+                      direction={{ xs: "column", md: "row" }}
+                      spacing={1}
+                    >
+                      <FormControl fullWidth>
+                        <InputLabel id={`stack-component-${index}`}>
+                          Комплектуюча
+                        </InputLabel>
+                        <Select
+                          labelId={`stack-component-${index}`}
+                          value={component.componentId}
+                          label="Комплектуюча"
+                          onChange={(event) =>
+                            updateStackComponent(index, {
+                              componentId: event.target.value,
+                            })
+                          }
+                        >
+                          {activeComponents.map((record) => (
+                            <MenuItem key={record.id} value={record.id}>
+                              {record.name}
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                      <TextField
+                        label="Позиція, наприклад камера"
+                        value={component.position}
+                        onChange={(event) =>
+                          updateStackComponent(index, {
+                            position: event.target.value,
+                          })
+                        }
+                        fullWidth
+                      />
+                      <TextField
+                        label="Кількість"
+                        type="number"
+                        value={component.quantity}
+                        onChange={(event) =>
+                          updateStackComponent(index, {
+                            quantity: Number(event.target.value),
+                          })
+                        }
+                        slotProps={{ htmlInput: { min: 1, max: 1000 } }}
+                        sx={{ maxWidth: { md: 140 } }}
+                      />
+                      <Button
+                        type="button"
+                        color="error"
+                        onClick={() =>
+                          setDraft((current) => ({
+                            ...current,
+                            components: current.components.filter(
+                              (_, componentIndex) => componentIndex !== index,
+                            ),
+                          }))
+                        }
+                      >
+                        Видалити
+                      </Button>
+                    </Stack>
+                  ))}
+                  <Button type="button" onClick={addStackComponent}>
+                    Додати комплектуючу до стеку
+                  </Button>
+                </Stack>
+              )}
+
+              <TextField
+                label="Примітка"
+                value={draft.note}
+                onChange={(event) =>
+                  setDraft({ ...draft, note: event.target.value })
+                }
+                multiline
+                minRows={2}
+              />
+              <Stack direction="row" spacing={1}>
+                <Button type="submit" variant="contained" disabled={isSaving}>
+                  {isSaving ? "Збереження…" : "Зберегти"}
+                </Button>
+                {editingId && (
+                  <Button
+                    type="button"
+                    onClick={() => {
+                      setEditingId(null);
+                      setDraft(initialDraft);
+                    }}
+                  >
+                    Скасувати
+                  </Button>
+                )}
+              </Stack>
+            </Stack>
+          </Paper>
+        )}
+
+        <TableContainer component={Paper} variant="outlined">
+          <Table>
+            <TableHead>
+              <TableRow>
+                <TableCell>Назва</TableCell>
+                <TableCell>Номенклатурний код</TableCell>
+                <TableCell>Категорія / модель</TableCell>
+                <TableCell>Статус обліку</TableCell>
+                {canManage && <TableCell>Дії</TableCell>}
+              </TableRow>
+            </TableHead>
+            <TableBody>
+              {records.map((record) => (
+                <TableRow key={record.id} sx={{ opacity: record.active === false ? 0.55 : 1 }}>
+                  <TableCell>
+                    <Typography sx={{ fontWeight: 600 }}>
+                      {record.name}
+                      {record.active === false ? " (архів)" : ""}
+                    </Typography>
+                    {record.note && (
+                      <Typography variant="body2" color="text.secondary">
+                        {record.note}
+                      </Typography>
+                    )}
+                  </TableCell>
+                  <TableCell>{record.nomenclatureCode || "—"}</TableCell>
+                  <TableCell>
+                    {record.kind === "stack"
+                      ? modelNames.get(record.modelId ?? "") || "—"
+                      : record.category || "—"}
+                  </TableCell>
+                  <TableCell>
+                    {record.accountingStatus
+                      ? accountingStatusLabels[record.accountingStatus]
+                      : "—"}
+                  </TableCell>
+                  {canManage && (
+                    <TableCell>
+                      <Stack direction="row" spacing={1}>
+                        <Button
+                          size="small"
+                          onClick={() => startEditing(record)}
+                        >
+                          Редагувати
+                        </Button>
+                        <Button
+                          size="small"
+                          color={record.active === false ? "primary" : "error"}
+                          disabled={isSaving}
+                          onClick={() => void toggleActive(record)}
+                        >
+                          {record.active === false ? "Відновити" : "Архівувати"}
+                        </Button>
+                      </Stack>
+                    </TableCell>
+                  )}
+                </TableRow>
+              ))}
+              {isLoading && (
+                <TableRow>
+                  <TableCell colSpan={canManage ? 5 : 4} align="center">
+                    Завантаження…
+                  </TableCell>
+                </TableRow>
+              )}
+              {!isLoading && records.length === 0 && (
+                <TableRow>
+                  <TableCell colSpan={canManage ? 5 : 4} align="center">
+                    У цьому довіднику поки немає записів.
+                  </TableCell>
+                </TableRow>
+              )}
+            </TableBody>
+          </Table>
+        </TableContainer>
+      </Stack>
+    </Box>
+  );
+}
