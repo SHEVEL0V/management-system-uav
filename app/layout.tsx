@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import { AppRouterCacheProvider } from "@mui/material-nextjs/v16-appRouter";
 import "./globals.css";
-import AppProviders from "./providers";
+import AppProviders from "@/features/shared/providers";
 
 export const metadata: Metadata = {
   title: "AEROSYS — облік і ремонт БПЛА",

@@ -1,7 +1,9 @@
 import { Suspense, type ReactNode } from "react";
 import { Box, CircularProgress } from "@mui/material";
-import { requireUser } from "@/lib/session";
-import DashboardShell from "./dashboard-shell";
+import { requireUser } from "@/features/auth/server/session";
+import DashboardShell from "@/features/dashboard/components/dashboard-shell";
+
+export const instant = false;
 
 export default function DashboardLayout({
   children,

@@ -19,8 +19,10 @@ if (!uid || extraArgs.length > 0 || !projectId) {
 
   await auth.setCustomUserClaims(uid, {
     ...user.customClaims,
+    role: "admin",
     admin: true,
   });
+  await auth.revokeRefreshTokens(uid);
 
-  console.log(`Granted admin access to Firebase Auth UID ${uid}.`);
+  console.log(`Granted admin access and revoked sessions for Firebase Auth UID ${uid}.`);
 }
