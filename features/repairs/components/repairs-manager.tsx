@@ -24,6 +24,7 @@ import {
 import type { SelectChangeEvent } from "@mui/material/Select";
 import type { DictionaryRecord } from "@/features/dictionaries/types";
 import type { InventoryAsset } from "@/features/inventory/types";
+import BarcodeScanner from "@/features/shared/components/barcode-scanner";
 import {
   getRepairPageData,
   recordMaintenanceEvent,
@@ -56,6 +57,7 @@ export default function RepairsManager({
     InstalledComponent[]
   >([]);
   const [droneId, setDroneId] = useState(initialDroneId);
+  const [droneSerialInput, setDroneSerialInput] = useState("");
   const [eventType, setEventType] = useState<EventKind>("work");
   const [componentId, setComponentId] = useState("");
   const [componentAssetId, setComponentAssetId] = useState("");
@@ -69,7 +71,6 @@ export default function RepairsManager({
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
 
-  const selectedDrone = drones.find((drone) => drone.id === droneId);
   const selectedComponent = components.find(
     (component) => component.id === componentId,
   );
@@ -78,11 +79,7 @@ export default function RepairsManager({
   const availableComponentAssets = allAssets.filter((asset) => {
     if (asset.kind !== "component" || asset.itemId !== componentId) return false;
     if (eventType === "install") {
-      return (
-        asset.state === "stock" ||
-        (asset.state === "issued" &&
-          asset.assignedUnitId === selectedDrone?.assignedUnitId)
-      );
+      return asset.state === "stock";
     }
     return asset.state === "installed" && asset.assignedDroneId === droneId;
   });
@@ -106,6 +103,10 @@ export default function RepairsManager({
         setComponents(result.components.filter((record) => record.active));
         setEvents(result.events);
         setInstalledComponents(result.installedComponents);
+        const initialDrone = assets.find(
+          (asset) => asset.id === initialDroneId,
+        );
+        if (initialDrone) setDroneSerialInput(initialDrone.serialNumber);
         if (!assets.some((asset) => asset.id === initialDroneId)) {
           setDroneId(assets.find((asset) => asset.kind === "uav")?.id ?? "");
         }
@@ -144,6 +145,31 @@ export default function RepairsManager({
     setFirmwareVersion("");
   }
 
+  function useScannedDrone(serial: string) {
+    const normalized = serial.trim();
+    if (!normalized) return;
+    setDroneSerialInput((current) => {
+      const lines = current
+        .split(/\r?\n/)
+        .map((value) => value.trim())
+        .filter(Boolean);
+      if (lines.includes(normalized)) return current;
+      return lines.length ? `${lines.join("\n")}\n${normalized}` : normalized;
+    });
+    const asset = allAssets.find(
+      (item) =>
+        item.kind === "uav" &&
+        item.serialNumber.trim().toLocaleLowerCase("uk") ===
+          normalized.toLocaleLowerCase("uk"),
+    );
+    if (!asset) {
+      setErrorMessage(`БПЛА зі серійним номером «${normalized}» не знайдено.`);
+      return;
+    }
+    setDroneId(asset.id);
+    setErrorMessage("");
+  }
+
   async function reloadHistory() {
     if (!droneId) return;
     const result = await getRepairPageData(droneId);
@@ -151,6 +177,29 @@ export default function RepairsManager({
     setEvents(result.events);
     setInstalledComponents(result.installedComponents);
     setAllAssets(result.assets);
+  }
+
+  function useScannedComponent(serial: string) {
+    if (!componentId) {
+      setErrorMessage("Спочатку оберіть комплектуючу.");
+      return;
+    }
+    const asset = availableComponentAssets.find(
+      (item) =>
+        item.serialNumber.trim().toLocaleLowerCase("uk") ===
+        serial.trim().toLocaleLowerCase("uk"),
+    );
+    if (!asset) {
+      setErrorMessage(
+        eventType === "install"
+          ? `Обладнання «${serial}» відсутнє на складі майстерні або належить іншій номенклатурі.`
+          : `Обладнання «${serial}» не встановлене на вибраному БПЛА.`,
+      );
+      setComponentAssetId("");
+      return;
+    }
+    setComponentAssetId(asset.id);
+    setErrorMessage("");
   }
 
   async function submitEvent(event: React.FormEvent<HTMLFormElement>) {
@@ -164,6 +213,10 @@ export default function RepairsManager({
       droneId,
       eventType,
       details,
+      droneSerials: droneSerialInput
+        .split(/\r?\n/)
+        .map((serial) => serial.trim())
+        .filter(Boolean),
     };
     if (eventType === "work") payload.workType = workType;
     if (eventType === "firmware") {
@@ -173,8 +226,15 @@ export default function RepairsManager({
     }
     if (eventType === "install" || eventType === "remove") {
       payload.componentId = componentId;
-      if (isSerialized) payload.componentAssetId = componentAssetId;
-      else payload.quantity = quantity;
+      if (isSerialized) {
+        payload.componentAssetId = componentAssetId;
+        const scannedAsset = allAssets.find(
+          (asset) => asset.id === componentAssetId,
+        );
+        if (scannedAsset) payload.componentSerial = scannedAsset.serialNumber;
+      } else {
+        payload.quantity = quantity;
+      }
     }
 
     try {
@@ -196,7 +256,7 @@ export default function RepairsManager({
 
   const emptyHistory = !isLoading && events.length === 0;
   const eventFormValid =
-    !!droneId &&
+    !!droneSerialInput.trim() &&
     (eventType === "work"
       ? !!workType.trim() && !!details.trim()
       : eventType === "firmware"
@@ -241,24 +301,50 @@ export default function RepairsManager({
             {successMessage}
           </Alert>
         )}
-        <FormControl fullWidth>
-          <InputLabel id="repair-drone-label">БПЛА</InputLabel>
-          <Select
-            labelId="repair-drone-label"
-            value={droneId}
-            label="БПЛА"
+        <Stack spacing={1}>
+          <TextField
+            label="Серійний номер БПЛА"
+            value={droneSerialInput}
             onChange={(event) => {
-              setDroneId(event.target.value);
-              resetComponentSelection();
+              setDroneSerialInput(event.target.value);
+              const serials = event.target.value
+                .split(/\r?\n/)
+                .map((serial) => serial.trim())
+                .filter(Boolean);
+              if (serials.length === 1) {
+                const asset = drones.find(
+                  (drone) =>
+                    drone.serialNumber.trim().toLocaleLowerCase("uk") ===
+                    serials[0].toLocaleLowerCase("uk"),
+                );
+                if (asset) {
+                  setDroneId(asset.id);
+                  setErrorMessage("");
+                }
+              }
             }}
-          >
-            {drones.map((drone) => (
-              <MenuItem key={drone.id} value={drone.id}>
-                {drone.itemName} — {drone.serialNumber}
-              </MenuItem>
-            ))}
-          </Select>
-        </FormControl>
+            multiline
+            minRows={1}
+            helperText="Один номер або кілька номерів — по одному в рядку"
+            required
+          />
+          <BarcodeScanner onDetected={useScannedDrone} />
+          {droneSerialInput
+            .split(/\r?\n/)
+            .filter((serial) => serial.trim()).length > 1 && (
+            <Typography color="text.secondary" sx={{ fontSize: 12 }}>
+              Кількість БПЛА у ремонті:{" "}
+              {
+                new Set(
+                  droneSerialInput
+                    .split(/\r?\n/)
+                    .map((serial) => serial.trim())
+                    .filter(Boolean),
+                ).size
+              }
+            </Typography>
+          )}
+        </Stack>
 
         {canManage && (
           <Paper
@@ -319,25 +405,28 @@ export default function RepairsManager({
                     </Select>
                   </FormControl>
                   {componentMode === "serialized" ? (
-                    <FormControl fullWidth required>
-                      <InputLabel id="repair-asset-label">
-                        Серійний номер
-                      </InputLabel>
-                      <Select
-                        labelId="repair-asset-label"
-                        value={componentAssetId}
-                        label="Серійний номер"
-                        onChange={(event) =>
-                          setComponentAssetId(event.target.value)
-                        }
-                      >
-                        {availableComponentAssets.map((asset) => (
-                          <MenuItem key={asset.id} value={asset.id}>
-                            {asset.serialNumber} ({asset.itemName})
-                          </MenuItem>
-                        ))}
-                      </Select>
-                    </FormControl>
+                    <Stack spacing={1}>
+                      <BarcodeScanner onDetected={useScannedComponent} />
+                      <FormControl fullWidth required>
+                        <InputLabel id="repair-asset-label">
+                          Серійний номер
+                        </InputLabel>
+                        <Select
+                          labelId="repair-asset-label"
+                          value={componentAssetId}
+                          label="Серійний номер"
+                          onChange={(event) =>
+                            setComponentAssetId(event.target.value)
+                          }
+                        >
+                          {availableComponentAssets.map((asset) => (
+                            <MenuItem key={asset.id} value={asset.id}>
+                              {asset.serialNumber} ({asset.itemName})
+                            </MenuItem>
+                          ))}
+                        </Select>
+                      </FormControl>
+                    </Stack>
                   ) : (
                     <>
                       <TextField

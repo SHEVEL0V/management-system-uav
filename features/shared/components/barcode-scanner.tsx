@@ -9,21 +9,22 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Stack,
 } from "@mui/material";
 
-type BarcodeDetectorInstance = {
-  detect: (
-    source: HTMLVideoElement,
-  ) => Promise<Array<{ rawValue: string }>>;
-};
-
-type BarcodeDetectorConstructor = {
-  new (options: { formats: string[] }): BarcodeDetectorInstance;
-  getSupportedFormats(): Promise<string[]>;
-};
-
-type WindowWithBarcodeDetector = Window & {
-  BarcodeDetector?: BarcodeDetectorConstructor;
+type Html5QrcodeInstance = {
+  start(
+    camera: { facingMode: "environment" },
+    config: { fps: number; qrbox: number; aspectRatio: number },
+    onSuccess: (decodedText: string) => void,
+    onError: (errorMessage: string) => void,
+  ): Promise<null>;
+  stop(): Promise<void>;
+  scanFileV2(
+    file: File,
+    showImage: boolean,
+  ): Promise<{ decodedText: string }>;
+  clear(): void;
 };
 
 export default function BarcodeScanner({
@@ -33,8 +34,9 @@ export default function BarcodeScanner({
 }) {
   const [open, setOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const videoRef = useRef<HTMLVideoElement>(null);
+  const scannerRef = useRef<Html5QrcodeInstance | null>(null);
   const onDetectedRef = useRef(onDetected);
+  const fileInputRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
     onDetectedRef.current = onDetected;
@@ -44,83 +46,100 @@ export default function BarcodeScanner({
     if (!open) return;
 
     let cancelled = false;
-    let stream: MediaStream | null = null;
-    let animationFrame = 0;
-    const videoElement = videoRef.current;
 
-    async function scan() {
-      const Detector = (window as WindowWithBarcodeDetector).BarcodeDetector;
-      if (!Detector) {
+    async function startScanner() {
+      if (
+        !window.isSecureContext &&
+        window.location.hostname !== "localhost" &&
+        window.location.hostname !== "127.0.0.1"
+      ) {
         setErrorMessage(
-          "Сканер недоступний у цьому браузері. Введіть серійний номер вручну.",
+          "Сканер камери працює лише через захищене з'єднання HTTPS.",
+        );
+        return;
+      }
+      if (!navigator.mediaDevices?.getUserMedia) {
+        setErrorMessage(
+          "Камера недоступна в цьому браузері. Спробуйте фото або введіть номер вручну.",
         );
         return;
       }
 
       try {
-        const supported = await Detector.getSupportedFormats();
-        const formats = [
-          "code_128",
-          "code_39",
-          "ean_13",
-          "ean_8",
-          "qr_code",
-          "upc_a",
-          "upc_e",
-        ].filter((format) => supported.includes(format));
-        if (formats.length === 0) {
-          setErrorMessage("Браузер не підтримує поширені формати штрихкодів.");
-          return;
-        }
+        const { Html5Qrcode } = await import("html5-qrcode");
+        if (cancelled) return;
 
-        stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-        });
-        if (cancelled || !videoElement) {
-          stream.getTracks().forEach((track) => track.stop());
-          return;
-        }
+        const scanner = new Html5Qrcode("barcode-camera-region", {
+          verbose: false,
+          formatsToSupport: [
+            2,
+            3,
+            4,
+            5,
+            9,
+            10,
+            14,
+            15,
+          ],
+        }) as unknown as Html5QrcodeInstance;
+        scannerRef.current = scanner;
 
-        const video = videoElement;
-        video.srcObject = stream;
-        await video.play();
-
-        const detector = new Detector({ formats });
-        const detectFrame = async () => {
-          if (cancelled) return;
-          try {
-            const [barcode] = await detector.detect(video);
-            if (barcode?.rawValue) {
-              onDetectedRef.current(barcode.rawValue);
-              setOpen(false);
-              return;
-            }
-          } catch {
-            setErrorMessage("Не вдалося прочитати штрихкод. Спробуйте ще раз.");
+        await scanner.start(
+          { facingMode: "environment" },
+          { fps: 12, qrbox: 260, aspectRatio: 1.333 },
+          (decodedText) => {
+            const value = decodedText.trim();
+            if (!value) return;
+            onDetectedRef.current(value);
             setOpen(false);
-            return;
-          }
-          animationFrame = requestAnimationFrame(() => void detectFrame());
-        };
-        await detectFrame();
+          },
+          () => undefined,
+        );
       } catch (error) {
         if (cancelled) return;
+        const message =
+          error instanceof Error ? error.message : String(error ?? "");
         setErrorMessage(
-          error instanceof DOMException && error.name === "NotAllowedError"
+          /permission|denied|notallowed/i.test(message)
             ? "Надайте браузеру дозвіл на камеру, щоб сканувати штрихкод."
-            : "Не вдалося запустити камеру. Перевірте її доступність і дозвіл.",
+            : "Не вдалося запустити камеру. Перевірте доступність камери або використайте фото.",
         );
       }
     }
 
-    void scan();
+    void startScanner();
+
     return () => {
       cancelled = true;
-      cancelAnimationFrame(animationFrame);
-      stream?.getTracks().forEach((track) => track.stop());
-      if (videoElement) videoElement.srcObject = null;
+      const scanner = scannerRef.current;
+      scannerRef.current = null;
+      if (scanner) {
+        void scanner.stop().catch(() => undefined).finally(() => {
+          scanner.clear();
+        });
+      }
     };
   }, [open]);
+
+  async function scanPhoto(file: File) {
+    setErrorMessage("");
+    try {
+      const { Html5Qrcode } = await import("html5-qrcode");
+      const scanner = new Html5Qrcode("barcode-photo-scanner", {
+        verbose: false,
+      }) as unknown as Html5QrcodeInstance;
+      const result = await scanner.scanFileV2(file, false);
+      const value = result.decodedText.trim();
+      if (!value) throw new Error("Штрихкод не розпізнано.");
+      onDetectedRef.current(value);
+      setOpen(false);
+      scanner.clear();
+    } catch {
+      setErrorMessage(
+        "Не вдалося розпізнати штрихкод на фото. Спробуйте чіткіше зображення.",
+      );
+    }
+  }
 
   return (
     <>
@@ -139,28 +158,54 @@ export default function BarcodeScanner({
         onClose={() => setOpen(false)}
         fullWidth
         maxWidth="sm"
+        slotProps={{
+          paper: { sx: { m: 1, maxWidth: "calc(100% - 16px)" } },
+        }}
       >
         <DialogTitle>Сканування серійного номера</DialogTitle>
         <DialogContent>
-          {errorMessage ? (
-            <Alert severity="warning">{errorMessage}</Alert>
-          ) : (
-            <Box
-              component="video"
-              ref={videoRef}
-              autoPlay
-              muted
-              playsInline
-              sx={{
-                display: "block",
+          {errorMessage && (
+            <Alert severity="warning" sx={{ mb: 2 }}>
+              {errorMessage}
+            </Alert>
+          )}
+          <Box
+            id="barcode-camera-region"
+            sx={{
+              width: "100%",
+              minHeight: 260,
+              borderRadius: 2,
+              overflow: "hidden",
+              bgcolor: "common.black",
+              "& video": {
                 width: "100%",
-                minHeight: 240,
-                bgcolor: "common.black",
-                borderRadius: 2,
+                height: "260px",
                 objectFit: "cover",
+              },
+            }}
+          />
+          <Box id="barcode-photo-scanner" sx={{ display: "none" }} />
+          <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+            <Button
+              type="button"
+              variant="text"
+              onClick={() => fileInputRef.current?.click()}
+            >
+              Сканувати з фото
+            </Button>
+            <input
+              ref={fileInputRef}
+              type="file"
+              accept="image/*"
+              capture="environment"
+              hidden
+              onChange={(event) => {
+                const file = event.target.files?.[0];
+                if (file) void scanPhoto(file);
+                event.target.value = "";
               }}
             />
-          )}
+          </Stack>
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpen(false)}>Закрити</Button>

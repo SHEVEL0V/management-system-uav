@@ -10,6 +10,7 @@ import {
   type DictionaryKind,
   type DictionaryRecord,
 } from "@/features/dictionaries/types";
+import { normalizeAccountingStatus } from "@/features/dictionaries/types";
 import { getSerialAssetId } from "@/features/inventory/lib/ids";
 import type {
   InventoryAsset,
@@ -50,7 +51,7 @@ function toInventoryAsset(
     itemName: String(data.itemName ?? ""),
     serialNumber: String(data.serialNumber ?? ""),
     accountingStatus:
-      data.accountingStatus === "tracked" ? "tracked" : "brigade",
+      normalizeAccountingStatus(data.accountingStatus) ?? "brigade",
     state: data.state as InventoryState,
     assignedUnitId:
       typeof data.assignedUnitId === "string" ? data.assignedUnitId : null,
@@ -85,9 +86,7 @@ function toDictionaryRecord(
     nomenclatureCode: String(data.nomenclatureCode ?? ""),
     category: String(data.category ?? ""),
     accountingStatus:
-      data.accountingStatus === "tracked" || data.accountingStatus === "brigade"
-        ? data.accountingStatus
-        : null,
+      normalizeAccountingStatus(data.accountingStatus),
     trackingMode:
       data.trackingMode === "serialized" || data.trackingMode === "quantity"
         ? data.trackingMode
@@ -114,9 +113,8 @@ async function loadInventory() {
         componentName: String(document.get("componentName") ?? ""),
         quantity: Number(document.get("quantity") ?? 0),
         accountingStatus:
-          document.get("accountingStatus") === "tracked"
-            ? "tracked"
-            : "brigade",
+          normalizeAccountingStatus(document.get("accountingStatus")) ??
+          "brigade",
       }),
     ),
     unitBalances: unitBalances.docs.map(
@@ -127,9 +125,8 @@ async function loadInventory() {
         componentId: String(document.get("componentId") ?? ""),
         componentName: String(document.get("componentName") ?? ""),
         accountingStatus:
-          document.get("accountingStatus") === "tracked"
-            ? "tracked"
-            : "brigade",
+          normalizeAccountingStatus(document.get("accountingStatus")) ??
+          "brigade",
         quantity: Number(document.get("quantity") ?? 0),
       }),
     ),
@@ -220,7 +217,7 @@ export async function recordInventoryMovement(
   const item = dictionary.data()!;
   const itemName = String(item.name);
   const accountingStatus: AccountingStatus =
-    item.accountingStatus === "tracked" ? "tracked" : "brigade";
+    normalizeAccountingStatus(item.accountingStatus) ?? "brigade";
   const isSerialized = kind === "uav" || item.trackingMode === "serialized";
   const unitId = payload.unitId ? text(payload.unitId, 128) : null;
   if ((action === "issue" && !unitId) || (payload.unitId && !unitId)) {

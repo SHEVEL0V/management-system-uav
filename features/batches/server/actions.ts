@@ -7,6 +7,7 @@ import { getAdminFirestore } from "@/lib/firebase-admin";
 import { getSerialAssetId } from "@/features/inventory/lib/ids";
 import type { DictionaryRecord } from "@/features/dictionaries/types";
 import type { ProductionBatch } from "@/features/batches/types";
+import { normalizeAccountingStatus } from "@/features/dictionaries/types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
@@ -31,9 +32,7 @@ function toDictionaryRecord(
     nomenclatureCode: String(data.nomenclatureCode ?? ""),
     category: String(data.category ?? ""),
     accountingStatus:
-      data.accountingStatus === "tracked" || data.accountingStatus === "brigade"
-        ? data.accountingStatus
-        : null,
+      normalizeAccountingStatus(data.accountingStatus),
     trackingMode:
       data.trackingMode === "serialized" || data.trackingMode === "quantity"
         ? data.trackingMode
@@ -42,7 +41,28 @@ function toDictionaryRecord(
     active: data.active !== false,
     ...(typeof data.modelId === "string" ? { modelId: data.modelId } : {}),
     ...(Array.isArray(data.components)
-      ? { components: data.components }
+      ? {
+          components: data.components
+            .filter(
+              (component) =>
+                typeof component === "object" &&
+                component !== null &&
+                typeof component.componentId === "string" &&
+                Number.isInteger(component.quantity),
+            )
+            .map((component) => ({
+              componentId: component.componentId,
+              quantity: component.quantity,
+              firmwareVersion:
+                typeof component.firmwareVersion === "string"
+                  ? component.firmwareVersion
+                  : "",
+              source:
+                component.source === "additional"
+                  ? ("additional" as const)
+                  : ("factory" as const),
+            })),
+        }
       : {}),
   };
 }
@@ -57,6 +77,7 @@ export async function getBatchPageData(): Promise<
   | {
       models: DictionaryRecord[];
       stacks: DictionaryRecord[];
+      components: DictionaryRecord[];
       batches: ProductionBatch[];
     }
   | { error: string }
@@ -65,12 +86,13 @@ export async function getBatchPageData(): Promise<
   if (!user) return { error: "Access denied." };
 
   const firestore = getAdminFirestore();
-  const [modelsSnapshot, stacksSnapshot, batchesSnapshot] = await Promise.all([
+  const [modelsSnapshot, stacksSnapshot, componentsSnapshot, batchesSnapshot] = await Promise.all([
     firestore
       .collection("dictionaries")
       .where("kind", "==", "uavModel")
       .get(),
     firestore.collection("dictionaries").where("kind", "==", "stack").get(),
+    firestore.collection("dictionaries").where("kind", "==", "component").get(),
     firestore.collection("productionBatches").limit(300).get(),
   ]);
   const batches = batchesSnapshot.docs
@@ -105,6 +127,9 @@ export async function getBatchPageData(): Promise<
     stacks: stacksSnapshot.docs.map((document) =>
       toDictionaryRecord(document.id, document.data()),
     ),
+    components: componentsSnapshot.docs
+      .map((document) => toDictionaryRecord(document.id, document.data()))
+      .filter((record) => record.active),
     batches,
   };
 }
@@ -195,7 +220,7 @@ export async function createBatch(
           itemName: String(model.name),
           serialNumber: serialNumbers[index],
           accountingStatus:
-            model.accountingStatus === "tracked" ? "tracked" : "brigade",
+            normalizeAccountingStatus(model.accountingStatus) ?? "brigade",
           state: "stock",
           assignedUnitId: null,
           assignedUnitName: null,
@@ -206,6 +231,45 @@ export async function createBatch(
           createdAt: FieldValue.serverTimestamp(),
           updatedAt: FieldValue.serverTimestamp(),
         });
+      });
+
+      const stackComponents = Array.isArray(stack.components)
+        ? stack.components.filter(
+            (component) =>
+              typeof component === "object" &&
+              component !== null &&
+              typeof component.componentId === "string" &&
+              Number.isInteger(component.quantity),
+          )
+        : [];
+      assetReferences.forEach((reference, index) => {
+        for (const component of stackComponents) {
+          if (component.source === "additional") continue;
+          transaction.set(
+            firestore
+              .collection("droneComponents")
+              .doc(
+                `${getSerialAssetId("uav", modelId, serialNumbers[index])}__${component.componentId}`,
+              ),
+            {
+              droneId: getSerialAssetId(
+                "uav",
+                modelId,
+                serialNumbers[index],
+              ),
+              componentId: component.componentId,
+              componentName: "",
+              quantity: component.quantity,
+              firmwareVersion:
+                typeof component.firmwareVersion === "string"
+                  ? component.firmwareVersion
+                  : null,
+              installationSource: "factory",
+              updatedAt: FieldValue.serverTimestamp(),
+            },
+            { merge: true },
+          );
+        }
       });
 
       transaction.create(movementReference, {

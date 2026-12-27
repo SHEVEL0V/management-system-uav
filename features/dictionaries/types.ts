@@ -6,8 +6,26 @@ export const dictionaryKinds = [
 ] as const;
 
 export type DictionaryKind = (typeof dictionaryKinds)[number];
-export type AccountingStatus = "tracked" | "brigade";
+export type AccountingStatus = "brigade" | "procurement" | "volunteers";
 export type TrackingMode = "serialized" | "quantity";
+export type StackComponentSource = "factory" | "additional";
+
+export function normalizeAccountingStatus(
+  value: unknown,
+): AccountingStatus | null {
+  if (
+    value === "brigade" ||
+    value === "procurement" ||
+    value === "volunteers"
+  ) {
+    return value;
+  }
+  if (value === "tracked") return "procurement";
+  if (value === "Виробник") return "procurement";
+  if (value === "На обліку") return "procurement";
+  if (value === "Бригадне майно") return "brigade";
+  return null;
+}
 
 export type DictionaryRecord = {
   id: string;
@@ -23,6 +41,7 @@ export type DictionaryRecord = {
   components?: Array<{
     componentId: string;
     quantity: number;
-    position: string;
+    firmwareVersion: string;
+    source: StackComponentSource;
   }>;
 };

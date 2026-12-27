@@ -1,12 +1,4 @@
-import {
-  Box,
-  Button,
-  Card,
-  CardContent,
-  Chip,
-  Grid,
-  Typography,
-} from "@mui/material";
+import { Box, Button, Card, CardContent, Chip, Grid, Typography } from "@mui/material";
 import ArrowForward from "@mui/icons-material/ArrowForward";
 import AssignmentOutlined from "@mui/icons-material/AssignmentOutlined";
 import FlightOutlined from "@mui/icons-material/FlightOutlined";
@@ -18,7 +10,7 @@ import { requirePermission } from "@/features/auth/server/session";
 
 const metrics = [
   {
-    label: "БПЛА в парку",
+    label: "БПЛА у системі",
     value: "—",
     hint: "Облік ще не заповнено",
     icon: FlightOutlined,
@@ -39,7 +31,7 @@ const metrics = [
     tone: "#8a69c9",
   },
   {
-    label: "Готовність парку",
+    label: "Готовність",
     value: "—",
     hint: "Розрахунок за станом бортів",
     icon: TrendingUpOutlined,
@@ -57,8 +49,8 @@ export default async function DashboardPage() {
         width: "100%",
         maxWidth: 1600,
         mx: "auto",
-        px: { xs: 2.5, md: 4, xl: 5 },
-        py: { xs: 3, md: 4.5 },
+        px: { xs: 2, sm: 3, md: 4, xl: 5 },
+        py: { xs: 2.5, sm: 3, md: 4 },
       }}
     >
       <Box
@@ -68,7 +60,7 @@ export default async function DashboardPage() {
           justifyContent: "space-between",
           alignItems: { xs: "flex-start", sm: "flex-end" },
           gap: 2,
-          mb: 3.5,
+          mb: { xs: 2.5, md: 3 },
         }}
       >
         <Box>
@@ -90,7 +82,7 @@ export default async function DashboardPage() {
             Операційний огляд
           </Typography>
           <Typography color="text.secondary" sx={{ mt: 1, fontSize: 14 }}>
-            Стан парку, технічне обслуговування та робочі заявки.
+            Стан БПЛА, технічне обслуговування та робочі заявки.
           </Typography>
         </Box>
         <Chip
@@ -118,7 +110,7 @@ export default async function DashboardPage() {
         sx={{
           position: "relative",
           overflow: "hidden",
-          mb: 2.5,
+          mb: { xs: 2, md: 2.5 },
           border: 1,
           borderColor: "divider",
           background:
@@ -164,14 +156,13 @@ export default async function DashboardPage() {
               lineHeight: 1.25,
             }}
           >
-            Уся готовність флоту — в одному робочому просторі.
+            Уся готовність БПЛА — в одному робочому просторі.
           </Typography>
           <Typography
             color="text.secondary"
             sx={{ maxWidth: 530, mt: 1, fontSize: 13, lineHeight: 1.7 }}
           >
-            Додавайте борти, плануйте обслуговування та відстежуйте кожну зміну
-            технічного стану.
+            Додавайте борти, плануйте обслуговування та відстежуйте кожну зміну технічного стану.
           </Typography>
           <Button
             href="/dashboard/drones"
@@ -179,12 +170,12 @@ export default async function DashboardPage() {
             endIcon={<ArrowForward />}
             sx={{ mt: 2.5, minHeight: 42, px: 2 }}
           >
-            Відкрити парк
+            Відкрити робочий простір
           </Button>
         </CardContent>
       </Card>
 
-      <Grid container spacing={1.75}>
+      <Grid container spacing={{ xs: 1.5, md: 2 }}>
         {metrics.map((metric, index) => {
           const Icon = metric.icon;
           return (
@@ -237,10 +228,7 @@ export default async function DashboardPage() {
                   >
                     {metric.value}
                   </Typography>
-                  <Typography
-                    color="text.secondary"
-                    sx={{ mt: 1.25, fontSize: 11 }}
-                  >
+                  <Typography color="text.secondary" sx={{ mt: 1.25, fontSize: 11 }}>
                     {metric.hint}
                   </Typography>
                   <Typography
@@ -256,7 +244,7 @@ export default async function DashboardPage() {
         })}
       </Grid>
 
-      <Grid container spacing={1.75} sx={{ mt: 0.1 }}>
+      <Grid container spacing={{ xs: 1.5, md: 2 }} sx={{ mt: { xs: 0.5, md: 1 } }}>
         <Grid size={{ xs: 12, lg: 7 }}>
           <Card variant="outlined" sx={{ height: "100%", borderColor: "divider" }}>
             <CardContent sx={{ p: { xs: 2.5, md: 3 } }}>
@@ -269,9 +257,7 @@ export default async function DashboardPage() {
                 }}
               >
                 <Box>
-                  <Typography sx={{ fontSize: 15, fontWeight: 700 }}>
-                    Останні події
-                  </Typography>
+                  <Typography sx={{ fontSize: 15, fontWeight: 700 }}>Останні події</Typography>
                   <Typography color="text.secondary" sx={{ mt: 0.5, fontSize: 11 }}>
                     Історія змін у системі
                   </Typography>
@@ -290,12 +276,8 @@ export default async function DashboardPage() {
                 }}
               >
                 <Box>
-                  <AssignmentOutlined
-                    sx={{ color: "text.disabled", fontSize: 28, mb: 1 }}
-                  />
-                  <Typography sx={{ fontSize: 13, fontWeight: 650 }}>
-                    Поки що тихо
-                  </Typography>
+                  <AssignmentOutlined sx={{ color: "text.disabled", fontSize: 28, mb: 1 }} />
+                  <Typography sx={{ fontSize: 13, fontWeight: 650 }}>Поки що тихо</Typography>
                   <Typography color="text.secondary" sx={{ mt: 0.5, fontSize: 11 }}>
                     Події з’являться після першої реєстрації або ремонту.
                   </Typography>
@@ -308,9 +290,7 @@ export default async function DashboardPage() {
         <Grid size={{ xs: 12, lg: 5 }}>
           <Card variant="outlined" sx={{ height: "100%", borderColor: "divider" }}>
             <CardContent sx={{ p: { xs: 2.5, md: 3 } }}>
-              <Typography sx={{ fontSize: 15, fontWeight: 700 }}>
-                Швидкий старт
-              </Typography>
+              <Typography sx={{ fontSize: 15, fontWeight: 700 }}>Швидкий старт</Typography>
               <Typography color="text.secondary" sx={{ mt: 0.5, mb: 2, fontSize: 11 }}>
                 Почніть із базового обліку парку.
               </Typography>
@@ -332,12 +312,8 @@ export default async function DashboardPage() {
               >
                 Переглянути ремонти
               </Button>
-              <Typography
-                color="text.secondary"
-                sx={{ mt: 2.5, fontSize: 10, lineHeight: 1.6 }}
-              >
-                Дані панелі оновлюватимуться автоматично, щойно будуть додані
-                записи до системи.
+              <Typography color="text.secondary" sx={{ mt: 2.5, fontSize: 10, lineHeight: 1.6 }}>
+                Дані панелі оновлюватимуться автоматично, щойно будуть додані записи до системи.
               </Typography>
             </CardContent>
           </Card>

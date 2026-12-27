@@ -10,6 +10,8 @@ import {
   type DictionaryKind,
   type DictionaryRecord,
   type TrackingMode,
+  type StackComponentSource,
+  normalizeAccountingStatus,
 } from "@/features/dictionaries/types";
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -31,7 +33,7 @@ function text(
 }
 
 function isAccountingStatus(value: unknown): value is AccountingStatus {
-  return value === "tracked" || value === "brigade";
+  return normalizeAccountingStatus(value) !== null;
 }
 
 function isTrackingMode(value: unknown): value is TrackingMode {
@@ -50,10 +52,11 @@ function toDictionaryRecord(
     id,
     kind: data.kind,
     name: String(data.name ?? ""),
-    nomenclatureCode: String(data.nomenclatureCode ?? ""),
-    category: String(data.category ?? ""),
+    nomenclatureCode:
+      data.kind === "unit" ? "" : String(data.nomenclatureCode ?? ""),
+    category: data.kind === "unit" ? "" : String(data.category ?? ""),
     accountingStatus: isAccountingStatus(data.accountingStatus)
-      ? data.accountingStatus
+      ? normalizeAccountingStatus(data.accountingStatus)
       : null,
     trackingMode: isTrackingMode(data.trackingMode)
       ? data.trackingMode
@@ -63,13 +66,25 @@ function toDictionaryRecord(
     ...(typeof data.modelId === "string" ? { modelId: data.modelId } : {}),
     ...(Array.isArray(data.components)
       ? {
-          components: data.components.filter(
-            (component) =>
-              isRecord(component) &&
-              typeof component.componentId === "string" &&
-              Number.isInteger(component.quantity) &&
-              typeof component.position === "string",
-          ),
+          components: data.components
+            .filter(
+              (component) =>
+                isRecord(component) &&
+                typeof component.componentId === "string" &&
+                Number.isInteger(component.quantity),
+            )
+            .map((component) => ({
+              componentId: component.componentId as string,
+              quantity: component.quantity as number,
+              firmwareVersion:
+                typeof component.firmwareVersion === "string"
+                  ? component.firmwareVersion
+                  : "",
+              source:
+                component.source === "additional"
+                  ? ("additional" as StackComponentSource)
+                  : ("factory" as StackComponentSource),
+            })),
         }
       : {}),
   };
@@ -146,8 +161,8 @@ export async function saveDictionaryRecord(
   const data: Record<string, unknown> = {
     kind: payload.kind,
     name,
-    nomenclatureCode,
-    category,
+    nomenclatureCode: payload.kind === "unit" ? "" : nomenclatureCode,
+    category: payload.kind === "unit" ? "" : category,
     note,
     active: payload.active !== false,
     updatedAt: FieldValue.serverTimestamp(),
@@ -155,10 +170,13 @@ export async function saveDictionaryRecord(
   };
 
   if (payload.kind === "component" || payload.kind === "uavModel") {
-    if (!isAccountingStatus(payload.accountingStatus)) {
+    const accountingStatus = normalizeAccountingStatus(
+      payload.accountingStatus,
+    );
+    if (!accountingStatus) {
       return { error: "Invalid accounting status." };
     }
-    data.accountingStatus = payload.accountingStatus;
+    data.accountingStatus = accountingStatus;
   }
 
   if (payload.kind === "component") {
@@ -182,7 +200,8 @@ export async function saveDictionaryRecord(
     const components: Array<{
       componentId: string;
       quantity: number;
-      position: string;
+      firmwareVersion: string;
+      source: StackComponentSource;
     }> = [];
     for (const candidate of payload.components) {
       if (!isRecord(candidate)) {
@@ -190,10 +209,16 @@ export async function saveDictionaryRecord(
       }
 
       const componentId = text(candidate.componentId, 128);
-      const position = text(candidate.position ?? "", 80, true);
+      const firmwareVersion = text(
+        candidate.firmwareVersion ?? "",
+        120,
+        true,
+      );
+      const source =
+        candidate.source === "additional" ? "additional" : "factory";
       if (
         !componentId ||
-        position === null ||
+        firmwareVersion === null ||
         !Number.isInteger(candidate.quantity) ||
         (candidate.quantity as number) < 1 ||
         (candidate.quantity as number) > 1000
@@ -202,7 +227,8 @@ export async function saveDictionaryRecord(
       }
       components.push({
         componentId,
-        position,
+        firmwareVersion,
+        source,
         quantity: candidate.quantity as number,
       });
     }
@@ -243,6 +269,38 @@ export async function saveDictionaryRecord(
   }
 
   const firestore = getAdminFirestore();
+  const idForDuplicateCheck = text(payload.id, 128);
+  if (payload.id && !idForDuplicateCheck) {
+    return { error: "Invalid dictionary record ID." };
+  }
+  const sameKindRecords = await firestore
+    .collection("dictionaries")
+    .where("kind", "==", payload.kind)
+    .get();
+  const duplicateName = sameKindRecords.docs.find(
+    (document) =>
+      document.id !== idForDuplicateCheck &&
+      String(document.data().name ?? "").trim().toLocaleLowerCase("uk") ===
+        name.toLocaleLowerCase("uk"),
+  );
+  if (duplicateName) {
+    return { error: "Запис із такою назвою вже існує в цьому довіднику." };
+  }
+  if (
+    payload.kind !== "unit" &&
+    nomenclatureCode &&
+    sameKindRecords.docs.some(
+      (document) =>
+        document.id !== idForDuplicateCheck &&
+        String(document.data().nomenclatureCode ?? "").trim() ===
+          nomenclatureCode,
+    )
+  ) {
+    return {
+      error: "Запис із таким номенклатурним кодом уже існує в цьому довіднику.",
+    };
+  }
+
   const id = text(payload.id, 128);
   if (!payload.id) {
     const reference = firestore.collection("dictionaries").doc();

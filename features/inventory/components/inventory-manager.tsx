@@ -53,8 +53,9 @@ const stateLabels = {
 };
 
 const accountingStatusLabels = {
-  tracked: "На обліку",
-  brigade: "Бригадне майно",
+  brigade: "Бригада",
+  procurement: "Закупівля",
+  volunteers: "Волонтери",
 };
 
 export default function InventoryManager({

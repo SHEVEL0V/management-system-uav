@@ -4,7 +4,11 @@ import { FieldValue } from "firebase-admin/firestore";
 import { hasPermission } from "@/features/auth/access-control";
 import { getCurrentUser } from "@/features/auth/server/session";
 import { getAdminFirestore } from "@/lib/firebase-admin";
-import type { DictionaryKind, DictionaryRecord } from "@/features/dictionaries/types";
+import {
+  normalizeAccountingStatus,
+  type DictionaryKind,
+  type DictionaryRecord,
+} from "@/features/dictionaries/types";
 import { getSerialAssetId } from "@/features/inventory/lib/ids";
 import type { RequestStatus, UnitRequest } from "@/features/requests/types";
 
@@ -49,9 +53,7 @@ function toDictionaryRecord(
     nomenclatureCode: String(data.nomenclatureCode ?? ""),
     category: String(data.category ?? ""),
     accountingStatus:
-      data.accountingStatus === "tracked" || data.accountingStatus === "brigade"
-        ? data.accountingStatus
-        : null,
+      normalizeAccountingStatus(data.accountingStatus),
     trackingMode:
       data.trackingMode === "serialized" || data.trackingMode === "quantity"
         ? data.trackingMode

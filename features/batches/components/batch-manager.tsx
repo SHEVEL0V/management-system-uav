@@ -36,6 +36,7 @@ export default function BatchManager({
 }) {
   const [models, setModels] = useState<DictionaryRecord[]>([]);
   const [stacks, setStacks] = useState<DictionaryRecord[]>([]);
+  const [components, setComponents] = useState<DictionaryRecord[]>([]);
   const [batches, setBatches] = useState<ProductionBatch[]>([]);
   const [name, setName] = useState("");
   const [modelId, setModelId] = useState("");
@@ -64,6 +65,7 @@ export default function BatchManager({
         if ("error" in result) throw new Error(result.error);
         setModels(result.models);
         setStacks(result.stacks);
+        setComponents(result.components);
         setBatches(result.batches);
       })
       .catch((error: unknown) => {
@@ -230,8 +232,17 @@ export default function BatchManager({
                   {availableStacks
                     .find((stack) => stack.id === stackId)
                     ?.components?.map((component) => {
-                      const record = component;
-                      return `${record.position || "позиція"} × ${record.quantity}`;
+                      const record = components.find(
+                        (item) => item.id === component.componentId,
+                      );
+                      const source =
+                        component.source === "additional"
+                          ? "додаткове обліковуване"
+                          : "з заводу";
+                      const firmware = component.firmwareVersion
+                        ? `, прошивка ${component.firmwareVersion}`
+                        : "";
+                      return `${record?.name || "Комплектуюча"} × ${component.quantity} (${source}${firmware})`;
                     })
                     .join(", ") || "комплектуючі не задані"}
                 </Typography>

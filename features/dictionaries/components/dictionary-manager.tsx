@@ -1,6 +1,6 @@
 "use client";
 
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Alert,
   Box,
@@ -34,27 +34,29 @@ import {
 
 const kindLabels: Record<DictionaryKind, string> = {
   component: "Комплектуючі",
-  uavModel: "Моделі БПЛА",
+  uavModel: "БПЛА",
   unit: "Підрозділи",
   stack: "Стеки",
 };
 
 const accountingStatusLabels = {
-  tracked: "На обліку",
-  brigade: "Бригадне майно",
+  brigade: "Бригада",
+  procurement: "Закупівля",
+  volunteers: "Волонтери",
 };
 
 type StackComponentDraft = {
   componentId: string;
   quantity: number;
-  position: string;
+  firmwareVersion: string;
+  source: "factory" | "additional";
 };
 
 type DictionaryDraft = {
   name: string;
   nomenclatureCode: string;
   category: string;
-  accountingStatus: "tracked" | "brigade";
+  accountingStatus: "brigade" | "procurement" | "volunteers";
   trackingMode: "serialized" | "quantity";
   note: string;
   modelId: string;
@@ -65,29 +67,26 @@ const initialDraft: DictionaryDraft = {
   name: "",
   nomenclatureCode: "",
   category: "",
-  accountingStatus: "tracked",
+  accountingStatus: "brigade",
   trackingMode: "serialized",
   note: "",
   modelId: "",
   components: [],
 };
 
-export default function DictionaryManager({
-  canManage,
-}: {
-  canManage: boolean;
-}) {
+export default function DictionaryManager({ canManage }: { canManage: boolean }) {
   const [kind, setKind] = useState<DictionaryKind>("component");
   const [records, setRecords] = useState<DictionaryRecord[]>([]);
-  const [allRecords, setAllRecords] = useState<
-    Partial<Record<DictionaryKind, DictionaryRecord[]>>
-  >({});
+  const [allRecords, setAllRecords] = useState<Partial<Record<DictionaryKind, DictionaryRecord[]>>>(
+    {},
+  );
   const [draft, setDraft] = useState<DictionaryDraft>(initialDraft);
   const [editingId, setEditingId] = useState<string | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
   const [successMessage, setSuccessMessage] = useState("");
+  const formRef = useRef<HTMLFormElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -103,9 +102,7 @@ export default function DictionaryManager({
       .catch((error: unknown) => {
         if (active) {
           setErrorMessage(
-            error instanceof Error
-              ? error.message
-              : "Не вдалося завантажити довідники.",
+            error instanceof Error ? error.message : "Не вдалося завантажити довідники.",
           );
         }
       })
@@ -119,13 +116,11 @@ export default function DictionaryManager({
   }, [kind]);
 
   const activeComponents = useMemo(
-    () =>
-      (allRecords.component ?? []).filter((record) => record.active !== false),
+    () => (allRecords.component ?? []).filter((record) => record.active !== false),
     [allRecords.component],
   );
   const activeModels = useMemo(
-    () =>
-      (allRecords.uavModel ?? []).filter((record) => record.active !== false),
+    () => (allRecords.uavModel ?? []).filter((record) => record.active !== false),
     [allRecords.uavModel],
   );
   const modelNames = useMemo(
@@ -172,9 +167,7 @@ export default function DictionaryManager({
       setEditingId(null);
       setSuccessMessage("Запис довідника збережено.");
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error ? error.message : "Не вдалося зберегти запис.",
-      );
+      setErrorMessage(error instanceof Error ? error.message : "Не вдалося зберегти запис.");
     } finally {
       setIsSaving(false);
     }
@@ -186,13 +179,21 @@ export default function DictionaryManager({
       name: record.name,
       nomenclatureCode: record.nomenclatureCode,
       category: record.category,
-      accountingStatus: record.accountingStatus ?? "tracked",
+      accountingStatus: record.accountingStatus ?? "brigade",
       trackingMode: record.trackingMode ?? "serialized",
       note: record.note,
       modelId: record.modelId ?? "",
-      components: record.components ?? [],
+      components: (record.components ?? []).map((component) => ({
+        componentId: component.componentId,
+        quantity: component.quantity,
+        firmwareVersion: component.firmwareVersion ?? "",
+        source: component.source ?? "factory",
+      })),
     });
     setSuccessMessage("");
+    window.requestAnimationFrame(() => {
+      formRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+    });
   }
 
   async function toggleActive(record: DictionaryRecord) {
@@ -208,11 +209,7 @@ export default function DictionaryManager({
       }
       await reloadKind();
     } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Не вдалося змінити статус запису.",
-      );
+      setErrorMessage(error instanceof Error ? error.message : "Не вдалося змінити статус запису.");
     } finally {
       setIsSaving(false);
     }
@@ -223,15 +220,17 @@ export default function DictionaryManager({
       ...current,
       components: [
         ...current.components,
-        { componentId: "", quantity: 1, position: "" },
+        {
+          componentId: "",
+          quantity: 1,
+          firmwareVersion: "",
+          source: "factory",
+        },
       ],
     }));
   }
 
-  function updateStackComponent(
-    index: number,
-    patch: Partial<StackComponentDraft>,
-  ) {
+  function updateStackComponent(index: number, patch: Partial<StackComponentDraft>) {
     setDraft((current) => ({
       ...current,
       components: current.components.map((component, componentIndex) =>
@@ -294,6 +293,7 @@ export default function DictionaryManager({
 
         {canManage && (
           <Paper
+            ref={formRef}
             component="form"
             variant="outlined"
             onSubmit={submitRecord}
@@ -305,32 +305,30 @@ export default function DictionaryManager({
               </Typography>
               <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
                 <TextField
-                  label="Назва"
+                  label={kind === "unit" ? "Назва підрозділу / організації" : "Назва"}
                   value={draft.name}
-                  onChange={(event) =>
-                    setDraft({ ...draft, name: event.target.value })
-                  }
+                  onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                   required
                   fullWidth
                 />
-                <TextField
-                  label="Номенклатурний код"
-                  value={draft.nomenclatureCode}
-                  onChange={(event) =>
-                    setDraft({
-                      ...draft,
-                      nomenclatureCode: event.target.value,
-                    })
-                  }
-                  fullWidth
-                />
+                {kind !== "unit" && (
+                  <TextField
+                    label="Номенклатурний код"
+                    value={draft.nomenclatureCode}
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        nomenclatureCode: event.target.value,
+                      })
+                    }
+                    fullWidth
+                  />
+                )}
                 {kind !== "unit" && kind !== "stack" && (
                   <TextField
                     label="Категорія"
                     value={draft.category}
-                    onChange={(event) =>
-                      setDraft({ ...draft, category: event.target.value })
-                    }
+                    onChange={(event) => setDraft({ ...draft, category: event.target.value })}
                     fullWidth
                   />
                 )}
@@ -339,9 +337,7 @@ export default function DictionaryManager({
               {(kind === "component" || kind === "uavModel") && (
                 <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
                   <FormControl fullWidth>
-                    <InputLabel id="accounting-status-label">
-                      Статус обліку
-                    </InputLabel>
+                    <InputLabel id="accounting-status-label">Статус обліку</InputLabel>
                     <Select
                       labelId="accounting-status-label"
                       value={draft.accountingStatus}
@@ -350,24 +346,18 @@ export default function DictionaryManager({
                         setDraft({
                           ...draft,
                           accountingStatus: event.target.value as
-                            | "tracked"
-                            | "brigade",
+                            "brigade" | "procurement" | "volunteers",
                         })
                       }
                     >
-                      <MenuItem value="tracked">
-                        {accountingStatusLabels.tracked}
-                      </MenuItem>
-                      <MenuItem value="brigade">
-                        {accountingStatusLabels.brigade}
-                      </MenuItem>
+                      <MenuItem value="brigade">{accountingStatusLabels.brigade}</MenuItem>
+                      <MenuItem value="procurement">{accountingStatusLabels.procurement}</MenuItem>
+                      <MenuItem value="volunteers">{accountingStatusLabels.volunteers}</MenuItem>
                     </Select>
                   </FormControl>
                   {kind === "component" && (
                     <FormControl fullWidth>
-                      <InputLabel id="tracking-mode-label">
-                        Спосіб обліку
-                      </InputLabel>
+                      <InputLabel id="tracking-mode-label">Спосіб обліку</InputLabel>
                       <Select
                         labelId="tracking-mode-label"
                         value={draft.trackingMode}
@@ -375,15 +365,11 @@ export default function DictionaryManager({
                         onChange={(event) =>
                           setDraft({
                             ...draft,
-                            trackingMode: event.target.value as
-                              | "serialized"
-                              | "quantity",
+                            trackingMode: event.target.value as "serialized" | "quantity",
                           })
                         }
                       >
-                        <MenuItem value="serialized">
-                          За серійним номером
-                        </MenuItem>
+                        <MenuItem value="serialized">За серійним номером</MenuItem>
                         <MenuItem value="quantity">Кількісний</MenuItem>
                       </Select>
                     </FormControl>
@@ -399,9 +385,7 @@ export default function DictionaryManager({
                       labelId="uav-model-label"
                       value={draft.modelId}
                       label="Модель БПЛА"
-                      onChange={(event) =>
-                        setDraft({ ...draft, modelId: event.target.value })
-                      }
+                      onChange={(event) => setDraft({ ...draft, modelId: event.target.value })}
                       required
                     >
                       {activeModels.map((model) => (
@@ -418,9 +402,7 @@ export default function DictionaryManager({
                       spacing={1}
                     >
                       <FormControl fullWidth>
-                        <InputLabel id={`stack-component-${index}`}>
-                          Комплектуюча
-                        </InputLabel>
+                        <InputLabel id={`stack-component-${index}`}>Комплектуюча</InputLabel>
                         <Select
                           labelId={`stack-component-${index}`}
                           value={component.componentId}
@@ -439,26 +421,56 @@ export default function DictionaryManager({
                         </Select>
                       </FormControl>
                       <TextField
-                        label="Позиція, наприклад камера"
-                        value={component.position}
+                        label="Прошивка (за наявності)"
+                        value={component.firmwareVersion}
                         onChange={(event) =>
                           updateStackComponent(index, {
-                            position: event.target.value,
+                            firmwareVersion: event.target.value,
                           })
                         }
                         fullWidth
                       />
+                      <FormControl sx={{ minWidth: { md: 230 } }}>
+                        <InputLabel id={`stack-source-${index}`}>Призначення</InputLabel>
+                        <Select
+                          labelId={`stack-source-${index}`}
+                          value={component.source}
+                          label="Призначення"
+                          onChange={(event) =>
+                            updateStackComponent(index, {
+                              source: event.target.value as "factory" | "additional",
+                            })
+                          }
+                        >
+                          <MenuItem value="factory">Встановлена з заводу</MenuItem>
+                          <MenuItem value="additional">Додаткове обладнання</MenuItem>
+                        </Select>
+                      </FormControl>
                       <TextField
                         label="Кількість"
                         type="number"
+                        slotProps={{
+                          htmlInput: {
+                            inputMode: "numeric",
+                            min: 1,
+                            max: 1000,
+                          },
+                        }}
                         value={component.quantity}
                         onChange={(event) =>
                           updateStackComponent(index, {
                             quantity: Number(event.target.value),
                           })
                         }
-                        slotProps={{ htmlInput: { min: 1, max: 1000 } }}
-                        sx={{ maxWidth: { md: 140 } }}
+                        sx={{
+                          width: { xs: "100%", md: 80 },
+                          minWidth: { md: 80 },
+                          "& input": {
+                            color: "text.primary",
+                            WebkitTextFillColor: "unset",
+                            fontWeight: 700,
+                          },
+                        }}
                       />
                       <Button
                         type="button"
@@ -485,9 +497,7 @@ export default function DictionaryManager({
               <TextField
                 label="Примітка"
                 value={draft.note}
-                onChange={(event) =>
-                  setDraft({ ...draft, note: event.target.value })
-                }
+                onChange={(event) => setDraft({ ...draft, note: event.target.value })}
                 multiline
                 minRows={2}
               />
@@ -516,15 +526,25 @@ export default function DictionaryManager({
             <TableHead>
               <TableRow>
                 <TableCell>Назва</TableCell>
-                <TableCell>Номенклатурний код</TableCell>
-                <TableCell>Категорія / модель</TableCell>
-                <TableCell>Статус обліку</TableCell>
+                {kind !== "unit" && (
+                  <>
+                    <TableCell>Номенклатурний код</TableCell>
+                    <TableCell>Категорія / модель</TableCell>
+                    <TableCell>Статус обліку</TableCell>
+                  </>
+                )}
                 {canManage && <TableCell>Дії</TableCell>}
               </TableRow>
             </TableHead>
             <TableBody>
               {records.map((record) => (
-                <TableRow key={record.id} sx={{ opacity: record.active === false ? 0.55 : 1 }}>
+                <TableRow
+                  key={record.id}
+                  sx={{
+                    opacity: record.active === false ? 0.55 : 1,
+                    bgcolor: editingId === record.id ? "action.selected" : "transparent",
+                  }}
+                >
                   <TableCell>
                     <Typography sx={{ fontWeight: 600 }}>
                       {record.name}
@@ -536,22 +556,27 @@ export default function DictionaryManager({
                       </Typography>
                     )}
                   </TableCell>
-                  <TableCell>{record.nomenclatureCode || "—"}</TableCell>
-                  <TableCell>
-                    {record.kind === "stack"
-                      ? modelNames.get(record.modelId ?? "") || "—"
-                      : record.category || "—"}
-                  </TableCell>
-                  <TableCell>
-                    {record.accountingStatus
-                      ? accountingStatusLabels[record.accountingStatus]
-                      : "—"}
-                  </TableCell>
+                  {kind !== "unit" && (
+                    <>
+                      <TableCell>{record.nomenclatureCode || "—"}</TableCell>
+                      <TableCell>
+                        {record.kind === "stack"
+                          ? modelNames.get(record.modelId ?? "") || "—"
+                          : record.category || "—"}
+                      </TableCell>
+                      <TableCell>
+                        {record.accountingStatus
+                          ? accountingStatusLabels[record.accountingStatus]
+                          : "—"}
+                      </TableCell>
+                    </>
+                  )}
                   {canManage && (
                     <TableCell>
                       <Stack direction="row" spacing={1}>
                         <Button
                           size="small"
+                          variant={editingId === record.id ? "contained" : "text"}
                           onClick={() => startEditing(record)}
                         >
                           Редагувати
@@ -571,14 +596,20 @@ export default function DictionaryManager({
               ))}
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={canManage ? 5 : 4} align="center">
+                  <TableCell
+                    colSpan={canManage ? (kind === "unit" ? 2 : 5) : kind === "unit" ? 1 : 4}
+                    align="center"
+                  >
                     Завантаження…
                   </TableCell>
                 </TableRow>
               )}
               {!isLoading && records.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={canManage ? 5 : 4} align="center">
+                  <TableCell
+                    colSpan={canManage ? (kind === "unit" ? 2 : 5) : kind === "unit" ? 1 : 4}
+                    align="center"
+                  >
                     У цьому довіднику поки немає записів.
                   </TableCell>
                 </TableRow>
