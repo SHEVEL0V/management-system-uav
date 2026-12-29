@@ -1,16 +1,19 @@
-import type { DictionaryRecord } from "@/features/dictionaries/types";
+import type { AccountingStatus, DictionaryRecord } from "@/features/dictionaries/types";
 import type { InventoryAsset } from "@/features/inventory/types";
 
 export type MaintenanceEvent = {
   id: string;
   droneId: string;
   droneSerial: string;
+  droneModelName?: string | null;
   eventType: "work" | "install" | "remove" | "firmware";
   workType: string;
   details: string;
   componentName: string | null;
   componentSerial: string | null;
   firmwareVersion: string | null;
+  accountingStatus?: AccountingStatus | null;
+  requestId?: string | null;
   requiresQualityAct: boolean;
   performedBy: string;
   performedByName: string;
@@ -26,6 +29,7 @@ export type InstalledComponent = {
 export type RepairPageData = {
   assets: InventoryAsset[];
   components: DictionaryRecord[];
+  workTypes: DictionaryRecord[];
   events: MaintenanceEvent[];
   installedComponents: InstalledComponent[];
 };

@@ -6,7 +6,7 @@ export default async function InventoryPage() {
   const user = await requirePermission("inventory.view");
   return (
     <InventoryManager
-      canManage={hasPermission(user.role, "inventory.manage")}
+      canManage={hasPermission(user, "inventory.manage")}
     />
   );
 }

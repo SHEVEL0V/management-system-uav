@@ -3,6 +3,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { hasPermission } from "@/features/auth/access-control";
 import { getCurrentUser } from "@/features/auth/server/session";
+import { getActorLabel } from "@/features/auth/types";
 import { getAdminFirestore } from "@/lib/firebase-admin";
 import {
   dictionaryKinds,
@@ -16,7 +17,9 @@ import type {
   InventoryAsset,
   InventoryKind,
   InventoryState,
+  QualityStatRow,
   StockBalance,
+  StockMovementSummary,
   UnitStockBalance,
 } from "@/features/inventory/types";
 
@@ -30,6 +33,18 @@ function text(value: unknown, maxLength: number): string | null {
   return normalized.length > 0 && normalized.length <= maxLength
     ? normalized
     : null;
+}
+
+function toIsoString(value: unknown): string | null {
+  if (
+    value &&
+    typeof value === "object" &&
+    "toDate" in value &&
+    typeof (value as { toDate?: unknown }).toDate === "function"
+  ) {
+    return (value as { toDate: () => Date }).toDate().toISOString();
+  }
+  return null;
 }
 
 function toInventoryAsset(
@@ -70,6 +85,7 @@ function toInventoryAsset(
     ...(typeof data.firmwareVersion === "string"
       ? { firmwareVersion: data.firmwareVersion }
       : {}),
+    receivedAt: toIsoString(data.receivedAt) ?? toIsoString(data.createdAt),
   };
 }
 
@@ -85,8 +101,7 @@ function toDictionaryRecord(
     name: String(data.name ?? ""),
     nomenclatureCode: String(data.nomenclatureCode ?? ""),
     category: String(data.category ?? ""),
-    accountingStatus:
-      normalizeAccountingStatus(data.accountingStatus),
+    accountingStatus: normalizeAccountingStatus(data.accountingStatus),
     trackingMode:
       data.trackingMode === "serialized" || data.trackingMode === "quantity"
         ? data.trackingMode
@@ -98,25 +113,73 @@ function toDictionaryRecord(
 
 async function loadInventory() {
   const firestore = getAdminFirestore();
-  const [assets, balances, unitBalances] = await Promise.all([
-    firestore.collection("inventoryAssets").limit(500).get(),
-    firestore.collection("stockBalances").limit(500).get(),
-    firestore.collection("unitStockBalances").limit(500).get(),
-  ]);
+  const [assets, balances, unitBalances, movementsSnapshot, eventsSnapshot] =
+    await Promise.all([
+      firestore.collection("inventoryAssets").get(),
+      firestore.collection("stockBalances").get(),
+      firestore.collection("unitStockBalances").get(),
+      firestore
+        .collection("stockMovements")
+        .orderBy("createdAt", "desc")
+        .limit(200)
+        .get(),
+      firestore.collection("maintenanceEvents").get(),
+    ]);
+
+  const mappedAssets = assets.docs
+    .map((document) => toInventoryAsset(document.id, document.data()))
+    .filter((asset): asset is InventoryAsset => asset !== null);
+
+  const uavModelById = new Map(
+    mappedAssets
+      .filter((asset) => asset.kind === "uav")
+      .map((asset) => [asset.id, asset.itemName]),
+  );
+
+  const statsMap = new Map<string, QualityStatRow>();
+  for (const document of eventsSnapshot.docs) {
+    const data = document.data();
+    const eventType = data.eventType;
+    if (eventType !== "install" && eventType !== "remove") continue;
+    const modelName =
+      typeof data.droneModelName === "string" && data.droneModelName
+        ? data.droneModelName
+        : uavModelById.get(String(data.droneId ?? "")) ?? "Невідома модель";
+    const accountingStatus =
+      normalizeAccountingStatus(data.accountingStatus) ?? "brigade";
+    const quantity =
+      typeof data.quantity === "number" && Number.isFinite(data.quantity)
+        ? data.quantity
+        : 1;
+    const key = `${modelName}\0${accountingStatus}`;
+    const current = statsMap.get(key) ?? {
+      modelName,
+      accountingStatus,
+      installedCount: 0,
+      removedCount: 0,
+    };
+    if (eventType === "install") {
+      current.installedCount += quantity;
+    } else {
+      current.removedCount += quantity;
+    }
+    statsMap.set(key, current);
+  }
+
   return {
-    assets: assets.docs
-      .map((document) => toInventoryAsset(document.id, document.data()))
-      .filter((asset): asset is InventoryAsset => asset !== null),
-    balances: balances.docs.map(
-      (document): StockBalance => ({
-        componentId: document.id,
-        componentName: String(document.get("componentName") ?? ""),
-        quantity: Number(document.get("quantity") ?? 0),
-        accountingStatus:
-          normalizeAccountingStatus(document.get("accountingStatus")) ??
-          "brigade",
-      }),
-    ),
+    assets: mappedAssets,
+    balances: balances.docs
+      .map(
+        (document): StockBalance => ({
+          componentId: document.id,
+          componentName: String(document.get("componentName") ?? ""),
+          quantity: Number(document.get("quantity") ?? 0),
+          accountingStatus:
+            normalizeAccountingStatus(document.get("accountingStatus")) ??
+            "brigade",
+        }),
+      )
+      .filter((balance) => balance.quantity > 0),
     unitBalances: unitBalances.docs.map(
       (document): UnitStockBalance => ({
         id: document.id,
@@ -128,7 +191,35 @@ async function loadInventory() {
           normalizeAccountingStatus(document.get("accountingStatus")) ??
           "brigade",
         quantity: Number(document.get("quantity") ?? 0),
+        warehouseQuantity: Number(document.get("warehouseQuantity") ?? 0),
       }),
+    ),
+    movements: movementsSnapshot.docs.map(
+      (document): StockMovementSummary => {
+        const data = document.data();
+        return {
+          id: document.id,
+          action: String(data.action ?? ""),
+          kind: data.kind === "uav" ? "uav" : "component",
+          itemName: String(data.itemName ?? ""),
+          unitName: typeof data.unitName === "string" ? data.unitName : null,
+          accountingStatus:
+            normalizeAccountingStatus(data.accountingStatus) ?? "brigade",
+          quantity: Number(data.quantity ?? 0),
+          serialNumbers: Array.isArray(data.serialNumbers)
+            ? data.serialNumbers.filter(
+                (serial): serial is string => typeof serial === "string",
+              )
+            : [],
+          performedByName: String(data.performedByName ?? ""),
+          createdAt: toIsoString(data.createdAt),
+        };
+      },
+    ),
+    qualityStats: Array.from(statsMap.values()).sort(
+      (left, right) =>
+        left.modelName.localeCompare(right.modelName, "uk") ||
+        left.accountingStatus.localeCompare(right.accountingStatus),
     ),
   };
 }
@@ -153,11 +244,7 @@ export async function getInventoryPageData(): Promise<
   | { error: string }
 > {
   const user = await getCurrentUser();
-  if (
-    !user ||
-    !hasPermission(user.role, "inventory.view") ||
-    !hasPermission(user.role, "dictionaries.view")
-  ) {
+  if (!user || !hasPermission(user, "inventory.view")) {
     return { error: "Access denied." };
   }
 
@@ -174,11 +261,17 @@ export async function getDroneAssets(): Promise<
   { assets: InventoryAsset[] } | { error: string }
 > {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, "drones.view")) {
+  if (!user || !hasPermission(user, "drones.view")) {
     return { error: "Access denied." };
   }
-  const inventory = await loadInventory();
-  return { assets: inventory.assets.filter((asset) => asset.kind === "uav") };
+  const snapshot = await getAdminFirestore()
+    .collection("inventoryAssets")
+    .where("kind", "==", "uav")
+    .get();
+  const assets = snapshot.docs
+    .map((document) => toInventoryAsset(document.id, document.data()))
+    .filter((asset): asset is InventoryAsset => asset !== null);
+  return { assets };
 }
 
 class InventoryError extends Error {}
@@ -187,7 +280,7 @@ export async function recordInventoryMovement(
   payload: unknown,
 ): Promise<{ quantity?: number; error?: string }> {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, "inventory.manage")) {
+  if (!user || !hasPermission(user, "inventory.manage")) {
     return { error: "Access denied." };
   }
   if (
@@ -199,54 +292,61 @@ export async function recordInventoryMovement(
   }
 
   const itemId = text(payload.itemId, 128);
-  if (!itemId) return { error: "Select an inventory item." };
+  if (!itemId) return { error: "Оберіть номенклатуру." };
+
+  const unitId = text(payload.unitId, 128);
+  if (!unitId) {
+    return {
+      error: "Обов’язково оберіть підрозділ, за яким обліковується майно.",
+    };
+  }
 
   const kind: InventoryKind = payload.kind;
   const action = payload.action;
+  const receiveMode = payload.receiveMode === "return" ? "return" : "new";
   const firestore = getAdminFirestore();
-  const dictionary = await firestore.collection("dictionaries").doc(itemId).get();
+  const [dictionary, unit] = await Promise.all([
+    firestore.collection("dictionaries").doc(itemId).get(),
+    firestore.collection("dictionaries").doc(unitId).get(),
+  ]);
   const expectedDictionaryKind = kind === "uav" ? "uavModel" : "component";
   if (
     !dictionary.exists ||
     dictionary.data()?.kind !== expectedDictionaryKind ||
     dictionary.data()?.active === false
   ) {
-    return { error: "Inventory item not found." };
+    return { error: "Номенклатуру не знайдено." };
+  }
+  if (
+    !unit.exists ||
+    unit.data()?.kind !== "unit" ||
+    unit.data()?.active === false
+  ) {
+    return { error: "Підрозділ не знайдено." };
   }
 
   const item = dictionary.data()!;
   const itemName = String(item.name);
+  const unitName = String(unit.data()?.name);
+  const requestedStatus = normalizeAccountingStatus(payload.accountingStatus);
   const accountingStatus: AccountingStatus =
-    normalizeAccountingStatus(item.accountingStatus) ?? "brigade";
+    requestedStatus ??
+    normalizeAccountingStatus(item.accountingStatus) ??
+    "brigade";
   const isSerialized = kind === "uav" || item.trackingMode === "serialized";
-  const unitId = payload.unitId ? text(payload.unitId, 128) : null;
-  if ((action === "issue" && !unitId) || (payload.unitId && !unitId)) {
-    return { error: "Select the receiving unit." };
-  }
-
-  let unitName: string | null = null;
-  if (unitId) {
-    const unit = await firestore.collection("dictionaries").doc(unitId).get();
-    if (
-      !unit.exists ||
-      unit.data()?.kind !== "unit" ||
-      unit.data()?.active === false
-    ) {
-      return { error: "Unit not found." };
-    }
-    unitName = String(unit.data()?.name);
-  }
+  const performedByName = getActorLabel(user);
 
   const movementRef = firestore.collection("stockMovements").doc();
   const movementBase = {
-    action,
+    action: action === "receive" && receiveMode === "return" ? "return" : action,
     kind,
     itemId,
     itemName,
     unitId,
     unitName,
+    accountingStatus,
     performedBy: user.uid,
-    performedByName: user.displayName || user.email || user.uid,
+    performedByName,
     createdAt: FieldValue.serverTimestamp(),
   };
 
@@ -258,7 +358,7 @@ export async function recordInventoryMovement(
           (serial): serial is string => typeof serial === "string",
         )
       ) {
-        return { error: "Serial numbers must be text values." };
+        return { error: "Серійні номери мають бути текстом." };
       }
       const serialNumbers = payload.serialNumbers.map((serial) => serial.trim());
       if (
@@ -267,7 +367,7 @@ export async function recordInventoryMovement(
         serialNumbers.some((serial) => !serial || serial.length > 128) ||
         new Set(serialNumbers).size !== serialNumbers.length
       ) {
-        return { error: "Enter up to 100 unique serial numbers." };
+        return { error: "Вкажіть до 100 унікальних серійних номерів." };
       }
 
       const assetRefs = serialNumbers.map((serialNumber) =>
@@ -280,17 +380,22 @@ export async function recordInventoryMovement(
           assetRefs.map((reference) => transaction.get(reference)),
         );
         if (action === "issue") {
-          if (
-            snapshots.some(
-              (snapshot) =>
-                !snapshot.exists || snapshot.data()?.state !== "stock",
-            )
-          ) {
-            throw new InventoryError(
-              "One or more serial numbers are not in stock.",
-            );
+          for (let index = 0; index < snapshots.length; index++) {
+            const snapshot = snapshots[index];
+            const serial = serialNumbers[index];
+            if (!snapshot.exists || snapshot.data()?.state !== "stock") {
+              throw new InventoryError(
+                `Серійний номер «${serial}» відсутній на складі.`,
+              );
+            }
+            const assignedUnitId = snapshot.data()?.assignedUnitId;
+            if (assignedUnitId && assignedUnitId !== unitId) {
+              throw new InventoryError(
+                `Серійний номер «${serial}» закріплений за іншим підрозділом (${snapshot.data()?.assignedUnitName || assignedUnitId}).`,
+              );
+            }
           }
-          snapshots.forEach((snapshot, index) => {
+          snapshots.forEach((_, index) => {
             transaction.update(assetRefs[index], {
               state: "issued" satisfies InventoryState,
               assignedUnitId: unitId,
@@ -299,6 +404,31 @@ export async function recordInventoryMovement(
             });
           });
         } else {
+          for (let index = 0; index < snapshots.length; index++) {
+            const snapshot = snapshots[index];
+            const serial = serialNumbers[index];
+            if (!snapshot.exists) {
+              if (receiveMode === "return") {
+                throw new InventoryError(
+                  `Серійний номер «${serial}» не зареєстровано для повернення.`,
+                );
+              }
+              continue;
+            }
+            if (snapshot.data()?.state !== "issued") {
+              throw new InventoryError(
+                `Серійний номер «${serial}» уже знаходиться на складі або встановлений.`,
+              );
+            }
+            if (
+              snapshot.data()?.assignedUnitId &&
+              snapshot.data()?.assignedUnitId !== unitId
+            ) {
+              throw new InventoryError(
+                `Серійний номер «${serial}» належить іншому підрозділу (${snapshot.data()?.assignedUnitName || snapshot.data()?.assignedUnitId}).`,
+              );
+            }
+          }
           snapshots.forEach((snapshot, index) => {
             if (!snapshot.exists) {
               transaction.create(assetRefs[index], {
@@ -308,31 +438,19 @@ export async function recordInventoryMovement(
                 serialNumber: serialNumbers[index],
                 accountingStatus,
                 state: "stock",
-                assignedUnitId: null,
-                assignedUnitName: null,
+                assignedUnitId: unitId,
+                assignedUnitName: unitName,
                 assignedDroneId: null,
+                receivedAt: FieldValue.serverTimestamp(),
                 createdAt: FieldValue.serverTimestamp(),
                 updatedAt: FieldValue.serverTimestamp(),
               });
               return;
             }
-            if (snapshot.data()?.state !== "issued") {
-              throw new InventoryError(
-                `Serial number ${serialNumbers[index]} is already registered.`,
-              );
-            }
-            if (
-              !unitId ||
-              snapshot.data()?.assignedUnitId !== unitId
-            ) {
-              throw new InventoryError(
-                `Serial number ${serialNumbers[index]} belongs to another unit.`,
-              );
-            }
             transaction.update(assetRefs[index], {
               state: "stock" satisfies InventoryState,
-              assignedUnitId: null,
-              assignedUnitName: null,
+              assignedUnitId: unitId,
+              assignedUnitName: unitName,
               updatedAt: FieldValue.serverTimestamp(),
             });
           });
@@ -353,64 +471,160 @@ export async function recordInventoryMovement(
       quantity < 1 ||
       quantity > 100000
     ) {
-      return { error: "Enter a quantity from 1 to 100000." };
+      return { error: "Вкажіть кількість від 1 до 100000." };
     }
 
-    const balanceRef = firestore.collection("stockBalances").doc(itemId);
-    const unitBalanceRef = unitId
-      ? firestore.collection("unitStockBalances").doc(`${unitId}__${itemId}`)
-      : null;
+    const unitBalanceRef = firestore
+      .collection("unitStockBalances")
+      .doc(`${unitId}__${itemId}`);
     await firestore.runTransaction(async (transaction) => {
-      const [balanceSnapshot, unitBalanceSnapshot] = await Promise.all([
-        transaction.get(balanceRef),
-        unitBalanceRef
-          ? transaction.get(unitBalanceRef)
-          : Promise.resolve(null),
-      ]);
-      const oldQuantity = Number(balanceSnapshot.data()?.quantity ?? 0);
-      const unitQuantity = Number(unitBalanceSnapshot?.data()?.quantity ?? 0);
+      const unitBalanceSnapshot = await transaction.get(unitBalanceRef);
+      const issuedQuantity = Number(unitBalanceSnapshot.data()?.quantity ?? 0);
+      const warehouseQuantity = Number(
+        unitBalanceSnapshot.data()?.warehouseQuantity ?? 0,
+      );
       const amount = quantity;
-      const nextQuantity =
-        action === "receive" ? oldQuantity + amount : oldQuantity - amount;
-      if (nextQuantity < 0) {
-        throw new InventoryError("Insufficient stock balance.");
-      }
-      if (action === "receive" && unitBalanceRef && unitQuantity < amount) {
-        throw new InventoryError(
-          "The selected unit does not have that quantity to return.",
-        );
+
+      let nextWarehouse = warehouseQuantity;
+      let nextIssued = issuedQuantity;
+      if (action === "receive") {
+        if (receiveMode === "return") {
+          if (issuedQuantity < amount) {
+            throw new InventoryError(
+              "У вибраного підрозділу немає такої кількості для повернення.",
+            );
+          }
+          nextIssued = issuedQuantity - amount;
+        }
+        nextWarehouse = warehouseQuantity + amount;
+      } else {
+        if (warehouseQuantity < amount) {
+          throw new InventoryError(
+            "Недостатній залишок на складі для вибраного підрозділу.",
+          );
+        }
+        nextWarehouse = warehouseQuantity - amount;
+        nextIssued = issuedQuantity + amount;
       }
 
       transaction.set(
-        balanceRef,
+        unitBalanceRef,
         {
+          unitId,
+          unitName,
+          componentId: itemId,
           componentName: itemName,
           accountingStatus,
-          quantity: nextQuantity,
+          quantity: nextIssued,
+          warehouseQuantity: nextWarehouse,
           updatedAt: FieldValue.serverTimestamp(),
         },
         { merge: true },
       );
-      if (unitBalanceRef && unitBalanceSnapshot) {
-        const nextUnitQuantity =
-          action === "issue" ? unitQuantity + amount : unitQuantity - amount;
-        transaction.set(
-          unitBalanceRef,
-          {
-            unitId,
-            unitName,
-            componentId: itemId,
-            componentName: itemName,
-            accountingStatus,
-            quantity: nextUnitQuantity,
-            updatedAt: FieldValue.serverTimestamp(),
-          },
-          { merge: true },
-        );
-      }
       transaction.create(movementRef, { ...movementBase, quantity });
     });
     return { quantity };
+  } catch (error) {
+    if (error instanceof InventoryError) return { error: error.message };
+    throw error;
+  }
+}
+
+export async function reconcileUnassignedBalance(
+  payload: unknown,
+): Promise<{ status?: "updated"; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user || !hasPermission(user, "inventory.manage")) {
+    return { error: "Access denied." };
+  }
+  if (!isRecord(payload)) return { error: "Invalid request." };
+
+  const componentId = text(payload.componentId, 128);
+  const unitId = text(payload.unitId, 128);
+  const quantity = payload.quantity;
+  if (
+    !componentId ||
+    !unitId ||
+    typeof quantity !== "number" ||
+    !Number.isInteger(quantity) ||
+    quantity < 1 ||
+    quantity > 100000
+  ) {
+    return { error: "Вкажіть комплектуючу, підрозділ і коректну кількість." };
+  }
+
+  const firestore = getAdminFirestore();
+  const unitSnapshot = await firestore.collection("dictionaries").doc(unitId).get();
+  if (
+    !unitSnapshot.exists ||
+    unitSnapshot.data()?.kind !== "unit" ||
+    unitSnapshot.data()?.active === false
+  ) {
+    return { error: "Підрозділ не знайдено." };
+  }
+  const unitName = String(unitSnapshot.data()?.name);
+
+  const legacyRef = firestore.collection("stockBalances").doc(componentId);
+  const unitBalanceRef = firestore
+    .collection("unitStockBalances")
+    .doc(`${unitId}__${componentId}`);
+  const movementRef = firestore.collection("stockMovements").doc();
+  const performedByName = getActorLabel(user);
+
+  try {
+    await firestore.runTransaction(async (transaction) => {
+      const [legacySnapshot, unitBalanceSnapshot] = await Promise.all([
+        transaction.get(legacyRef),
+        transaction.get(unitBalanceRef),
+      ]);
+      if (!legacySnapshot.exists) {
+        throw new InventoryError("Нерозподілений залишок не знайдено.");
+      }
+      const legacyQuantity = Number(legacySnapshot.data()?.quantity ?? 0);
+      if (legacyQuantity < quantity) {
+        throw new InventoryError("Недостатньо нерозподіленого залишку.");
+      }
+      const componentName = String(legacySnapshot.data()?.componentName ?? "");
+      const accountingStatus =
+        normalizeAccountingStatus(legacySnapshot.data()?.accountingStatus) ??
+        "brigade";
+
+      transaction.update(legacyRef, {
+        quantity: legacyQuantity - quantity,
+        updatedAt: FieldValue.serverTimestamp(),
+      });
+      transaction.set(
+        unitBalanceRef,
+        {
+          unitId,
+          unitName,
+          componentId,
+          componentName,
+          accountingStatus,
+          quantity: Number(unitBalanceSnapshot.data()?.quantity ?? 0),
+          warehouseQuantity:
+            Number(unitBalanceSnapshot.data()?.warehouseQuantity ?? 0) +
+            quantity,
+          updatedAt: FieldValue.serverTimestamp(),
+        },
+        { merge: true },
+      );
+      transaction.create(movementRef, {
+        action: "reconcile",
+        kind: "component",
+        itemId: componentId,
+        itemName: componentName,
+        unitId,
+        unitName,
+        accountingStatus,
+        quantity,
+        serialNumbers: [],
+        performedBy: user.uid,
+        performedByName,
+        createdAt: FieldValue.serverTimestamp(),
+      });
+    });
+    return { status: "updated" };
   } catch (error) {
     if (error instanceof InventoryError) return { error: error.message };
     throw error;

@@ -19,6 +19,7 @@ export type InventoryAsset = {
   stackId?: string;
   batchId?: string;
   firmwareVersion?: string;
+  receivedAt?: string | null;
 };
 
 export type StockBalance = {
@@ -36,4 +37,25 @@ export type UnitStockBalance = {
   componentName: string;
   accountingStatus: AccountingStatus;
   quantity: number;
+  warehouseQuantity: number;
+};
+
+export type StockMovementSummary = {
+  id: string;
+  action: string;
+  kind: InventoryKind;
+  itemName: string;
+  unitName: string | null;
+  accountingStatus: AccountingStatus;
+  quantity: number;
+  serialNumbers: string[];
+  performedByName: string;
+  createdAt: string | null;
+};
+
+export type QualityStatRow = {
+  modelName: string;
+  accountingStatus: AccountingStatus;
+  installedCount: number;
+  removedCount: number;
 };

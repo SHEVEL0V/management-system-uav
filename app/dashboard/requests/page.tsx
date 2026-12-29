@@ -6,7 +6,7 @@ export default async function RequestsPage() {
   const user = await requirePermission("requests.view");
   return (
     <RequestsManager
-      canManage={hasPermission(user.role, "requests.manage")}
+      canManage={hasPermission(user, "requests.manage")}
     />
   );
 }

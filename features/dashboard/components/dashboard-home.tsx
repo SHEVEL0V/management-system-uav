@@ -6,6 +6,7 @@ import HandymanOutlined from "@mui/icons-material/HandymanOutlined";
 import TrendingUpOutlined from "@mui/icons-material/TrendingUpOutlined";
 import AddOutlined from "@mui/icons-material/AddOutlined";
 import BrandLogo from "@/features/shared/components/brand-logo";
+import { hasPermission } from "@/features/auth/access-control";
 import { requirePermission } from "@/features/auth/server/session";
 
 const metrics = [
@@ -40,7 +41,7 @@ const metrics = [
 ];
 
 export default async function DashboardPage() {
-  await requirePermission("dashboard.view");
+  const user = await requirePermission("dashboard.view");
 
   return (
     <Box
@@ -164,14 +165,16 @@ export default async function DashboardPage() {
           >
             Додавайте борти, плануйте обслуговування та відстежуйте кожну зміну технічного стану.
           </Typography>
-          <Button
-            href="/dashboard/drones"
-            variant="contained"
-            endIcon={<ArrowForward />}
-            sx={{ mt: 2.5, minHeight: 42, px: 2 }}
-          >
-            Відкрити робочий простір
-          </Button>
+          {hasPermission(user, "drones.view") && (
+            <Button
+              href="/dashboard/drones"
+              variant="contained"
+              endIcon={<ArrowForward />}
+              sx={{ mt: 2.5, minHeight: 42, px: 2 }}
+            >
+              Відкрити робочий простір
+            </Button>
+          )}
         </CardContent>
       </Card>
 
@@ -294,24 +297,28 @@ export default async function DashboardPage() {
               <Typography color="text.secondary" sx={{ mt: 0.5, mb: 2, fontSize: 11 }}>
                 Почніть із базового обліку парку.
               </Typography>
-              <Button
-                href="/dashboard/drones"
-                fullWidth
-                variant="outlined"
-                startIcon={<AddOutlined />}
-                sx={{ justifyContent: "flex-start", minHeight: 48, mb: 1 }}
-              >
-                Перейти до реєстру БПЛА
-              </Button>
-              <Button
-                href="/dashboard/repairs"
-                fullWidth
-                variant="outlined"
-                startIcon={<HandymanOutlined />}
-                sx={{ justifyContent: "flex-start", minHeight: 48 }}
-              >
-                Переглянути ремонти
-              </Button>
+              {hasPermission(user, "drones.view") && (
+                <Button
+                  href="/dashboard/drones"
+                  fullWidth
+                  variant="outlined"
+                  startIcon={<AddOutlined />}
+                  sx={{ justifyContent: "flex-start", minHeight: 48, mb: 1 }}
+                >
+                  Перейти до реєстру БПЛА
+                </Button>
+              )}
+              {hasPermission(user, "repairs.view") && (
+                <Button
+                  href="/dashboard/repairs"
+                  fullWidth
+                  variant="outlined"
+                  startIcon={<HandymanOutlined />}
+                  sx={{ justifyContent: "flex-start", minHeight: 48 }}
+                >
+                  Переглянути ремонти
+                </Button>
+              )}
               <Typography color="text.secondary" sx={{ mt: 2.5, fontSize: 10, lineHeight: 1.6 }}>
                 Дані панелі оновлюватимуться автоматично, щойно будуть додані записи до системи.
               </Typography>

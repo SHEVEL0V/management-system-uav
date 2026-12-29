@@ -3,6 +3,7 @@ export const dictionaryKinds = [
   "uavModel",
   "unit",
   "stack",
+  "workType",
 ] as const;
 
 export type DictionaryKind = (typeof dictionaryKinds)[number];

@@ -3,6 +3,7 @@
 import { FieldValue } from "firebase-admin/firestore";
 import { hasPermission } from "@/features/auth/access-control";
 import { getCurrentUser } from "@/features/auth/server/session";
+import { getActorLabel } from "@/features/auth/types";
 import { getAdminFirestore } from "@/lib/firebase-admin";
 import {
   normalizeAccountingStatus,
@@ -10,7 +11,11 @@ import {
   type DictionaryRecord,
 } from "@/features/dictionaries/types";
 import { getSerialAssetId } from "@/features/inventory/lib/ids";
-import type { RequestStatus, UnitRequest } from "@/features/requests/types";
+import type {
+  RequestStatus,
+  RequestTask,
+  UnitRequest,
+} from "@/features/requests/types";
 
 const requestStatuses: RequestStatus[] = [
   "new",
@@ -86,8 +91,7 @@ export async function getRequestsPageData(): Promise<
   const user = await getCurrentUser();
   if (
     !user ||
-    !hasPermission(user.role, "requests.view") ||
-    !hasPermission(user.role, "dictionaries.view")
+    !hasPermission(user, "requests.view")
   ) {
     return { error: "Access denied." };
   }
@@ -113,13 +117,40 @@ export async function getRequestsPageData(): Promise<
         unitName: String(data.unitName ?? ""),
         modelId: String(data.modelId ?? ""),
         modelName: String(data.modelName ?? ""),
-        stackId: String(data.stackId ?? ""),
-        stackName: String(data.stackName ?? ""),
+        stackId: typeof data.stackId === "string" && data.stackId ? data.stackId : null,
+        stackName:
+          typeof data.stackName === "string" && data.stackName
+            ? data.stackName
+            : null,
         droneSerial:
           typeof data.droneSerial === "string" ? data.droneSerial : null,
         requestedDate: String(data.requestedDate ?? ""),
         note: String(data.note ?? ""),
         status: isRequestStatus(data.status) ? data.status : "new",
+        tasks: Array.isArray(data.tasks)
+          ? data.tasks
+              .filter(
+                (task): task is Record<string, unknown> =>
+                  isRecord(task) &&
+                  typeof task.id === "string" &&
+                  typeof task.label === "string",
+              )
+              .map(
+                (task): RequestTask => ({
+                  id: String(task.id),
+                  label: String(task.label),
+                  done: task.done === true,
+                  completedByName:
+                    typeof task.completedByName === "string"
+                      ? task.completedByName
+                      : null,
+                  completedAt:
+                    typeof task.completedAt === "string"
+                      ? task.completedAt
+                      : null,
+                }),
+              )
+          : [],
         createdByName: String(data.createdByName ?? ""),
       };
     });
@@ -136,19 +167,32 @@ export async function createUnitRequest(
   payload: unknown,
 ): Promise<{ id?: string; error?: string }> {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, "requests.manage")) {
+  if (!user || !hasPermission(user, "requests.manage")) {
     return { error: "Access denied." };
   }
   if (!isRecord(payload)) return { error: "Invalid request." };
 
   const unitId = text(payload.unitId, 128);
   const modelId = text(payload.modelId, 128);
-  const stackId = text(payload.stackId, 128);
+  const stackId = payload.stackId ? text(payload.stackId, 128) : null;
   const requestedDate = text(payload.requestedDate, 10);
   const droneSerial = payload.droneSerial
     ? text(payload.droneSerial, 128)
     : null;
   const note = typeof payload.note === "string" ? payload.note.trim() : "";
+  const rawTasks = Array.isArray(payload.tasks) ? payload.tasks : [];
+  const tasks: RequestTask[] = rawTasks
+    .filter((item): item is string => typeof item === "string")
+    .map((item) => item.trim())
+    .filter(Boolean)
+    .slice(0, 30)
+    .map((label, index) => ({
+      id: `task-${Date.now()}-${index}`,
+      label: label.slice(0, 160),
+      done: false,
+      completedByName: null,
+      completedAt: null,
+    }));
   const [year = 0, month = 0, day = 0] =
     requestedDate?.split("-").map(Number) ?? [];
   const dateIsValid =
@@ -169,11 +213,11 @@ export async function createUnitRequest(
   if (
     !unitId ||
     !modelId ||
-    !stackId ||
     !requestedDate ||
     !/^\d{4}-\d{2}-\d{2}$/.test(requestedDate) ||
     !dateIsValid ||
     note.length > 1000 ||
+    (payload.stackId && !stackId) ||
     (payload.droneSerial && !droneSerial)
   ) {
     return { error: "Check the request fields." };
@@ -183,7 +227,9 @@ export async function createUnitRequest(
   const [unitSnapshot, modelSnapshot, stackSnapshot] = await Promise.all([
     firestore.collection("dictionaries").doc(unitId).get(),
     firestore.collection("dictionaries").doc(modelId).get(),
-    firestore.collection("dictionaries").doc(stackId).get(),
+    stackId
+      ? firestore.collection("dictionaries").doc(stackId).get()
+      : Promise.resolve(null),
   ]);
   if (
     !unitSnapshot.exists ||
@@ -200,10 +246,11 @@ export async function createUnitRequest(
     return { error: "UAV model not found." };
   }
   if (
-    !stackSnapshot.exists ||
-    stackSnapshot.data()?.kind !== "stack" ||
-    stackSnapshot.data()?.modelId !== modelId ||
-    stackSnapshot.data()?.active === false
+    stackId &&
+    (!stackSnapshot?.exists ||
+      stackSnapshot.data()?.kind !== "stack" ||
+      stackSnapshot.data()?.modelId !== modelId ||
+      stackSnapshot.data()?.active === false)
   ) {
     return { error: "Stack does not match the UAV model." };
   }
@@ -222,6 +269,7 @@ export async function createUnitRequest(
     }
   }
 
+  const actorLabel = getActorLabel(user);
   const reference = firestore.collection("requests").doc();
   await reference.set({
     unitId,
@@ -229,24 +277,72 @@ export async function createUnitRequest(
     modelId,
     modelName: String(modelSnapshot.data()?.name),
     stackId,
-    stackName: String(stackSnapshot.data()?.name),
+    stackName: stackSnapshot ? String(stackSnapshot.data()?.name) : null,
     droneSerial,
     requestedDate,
     note,
     status: "new" satisfies RequestStatus,
+    tasks,
     createdBy: user.uid,
-    createdByName: user.displayName || user.email || user.uid,
+    createdByName: actorLabel,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   });
   return { id: reference.id };
 }
 
+export async function toggleUnitRequestTask(
+  payload: unknown,
+): Promise<{ status?: "updated"; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user || !hasPermission(user, "requests.manage")) {
+    return { error: "Access denied." };
+  }
+  if (!isRecord(payload) || typeof payload.done !== "boolean") {
+    return { error: "Invalid request task update." };
+  }
+  const id = text(payload.id, 128);
+  const taskId = text(payload.taskId, 128);
+  if (!id || !taskId) return { error: "Invalid request task update." };
+
+  const firestore = getAdminFirestore();
+  const reference = firestore.collection("requests").doc(id);
+  const actorLabel = getActorLabel(user);
+  const result = await firestore.runTransaction(async (transaction) => {
+    const snapshot = await transaction.get(reference);
+    if (!snapshot.exists) return "not-found";
+    const currentTasks = Array.isArray(snapshot.data()?.tasks)
+      ? snapshot.data()!.tasks
+      : [];
+    let found = false;
+    const nextTasks = currentTasks.map((task: Record<string, unknown>) => {
+      if (task.id !== taskId) return task;
+      found = true;
+      return {
+        ...task,
+        done: payload.done,
+        completedByName: payload.done ? actorLabel : null,
+        completedAt: payload.done ? new Date().toISOString() : null,
+      };
+    });
+    if (!found) return "not-found";
+    transaction.update(reference, {
+      tasks: nextTasks,
+      updatedAt: FieldValue.serverTimestamp(),
+      updatedBy: user.uid,
+      updatedByName: actorLabel,
+    });
+    return "updated";
+  });
+  if (result === "not-found") return { error: "Task not found." };
+  return { status: "updated" };
+}
+
 export async function updateUnitRequestStatus(
   payload: unknown,
 ): Promise<{ status?: "updated"; error?: string }> {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, "requests.manage")) {
+  if (!user || !hasPermission(user, "requests.manage")) {
     return { error: "Access denied." };
   }
   if (!isRecord(payload) || !isRequestStatus(payload.status)) {
@@ -258,6 +354,7 @@ export async function updateUnitRequestStatus(
   const firestore = getAdminFirestore();
   const reference = firestore.collection("requests").doc(id);
   const targetStatus = payload.status;
+  const actorLabel = getActorLabel(user);
   const result = await firestore.runTransaction(async (transaction) => {
     const snapshot = await transaction.get(reference);
     if (!snapshot.exists) return "not-found";
@@ -273,7 +370,7 @@ export async function updateUnitRequestStatus(
       status: targetStatus,
       updatedAt: FieldValue.serverTimestamp(),
       updatedBy: user.uid,
-      updatedByName: user.displayName || user.email || user.uid,
+      updatedByName: actorLabel,
     });
     return "updated";
   });

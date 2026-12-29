@@ -24,7 +24,7 @@ const stateLabels = {
   installed: "У комплекті",
 };
 
-export default function DroneList() {
+export default function DroneList({ canViewRepairs }: { canViewRepairs: boolean }) {
   const [drones, setDrones] = useState<InventoryAsset[]>([]);
   const [isLoading, setIsLoading] = useState(true);
   const [errorMessage, setErrorMessage] = useState("");
@@ -88,7 +88,7 @@ export default function DroneList() {
               <TableCell>Партія / стек</TableCell>
               <TableCell>Статус</TableCell>
               <TableCell>Підрозділ</TableCell>
-              <TableCell>Дії</TableCell>
+              {canViewRepairs && <TableCell>Дії</TableCell>}
             </TableRow>
           </TableHead>
           <TableBody>
@@ -101,27 +101,29 @@ export default function DroneList() {
                 <TableCell>
                   {drone.assignedUnitName || drone.assignedUnitId || "—"}
                 </TableCell>
-                <TableCell>
-                  <Button
-                    component={Link}
-                    href={`/dashboard/repairs?droneId=${encodeURIComponent(drone.id)}`}
-                    size="small"
-                  >
-                    Історія робіт
-                  </Button>
-                </TableCell>
+                {canViewRepairs && (
+                  <TableCell>
+                    <Button
+                      component={Link}
+                      href={`/dashboard/repairs?droneId=${encodeURIComponent(drone.id)}`}
+                      size="small"
+                    >
+                      Історія робіт
+                    </Button>
+                  </TableCell>
+                )}
               </TableRow>
             ))}
             {isLoading && (
               <TableRow>
-                <TableCell colSpan={6} align="center">
+                <TableCell colSpan={canViewRepairs ? 6 : 5} align="center">
                   Завантаження…
                 </TableCell>
               </TableRow>
             )}
             {!isLoading && drones.length === 0 && (
               <TableRow>
-                <TableCell colSpan={6} align="center">
+                <TableCell colSpan={canViewRepairs ? 6 : 5} align="center">
                   БПЛА ще не зареєстровані.
                 </TableCell>
               </TableRow>

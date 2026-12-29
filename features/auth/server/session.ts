@@ -7,7 +7,9 @@ import { cookies } from "next/headers";
 import { redirect } from "next/navigation";
 import {
   accessRoleFromClaims,
+  callsignFromClaims,
   hasPermission,
+  sectionsFromClaims,
   type Permission,
 } from "@/features/auth/access-control";
 import { getAdminAuth } from "@/lib/firebase-admin";
@@ -52,14 +54,18 @@ export const getCurrentUser = cache(
         sessionCookie,
         true,
       );
-      const role = accessRoleFromClaims(decoded);
+      const account = await getAdminAuth().getUser(decoded.uid);
+      const claims = account.customClaims ?? {};
+      const role = accessRoleFromClaims(claims);
       if (!role) return null;
 
       return {
         uid: decoded.uid,
         email: typeof decoded.email === "string" ? decoded.email : null,
         displayName: typeof decoded.name === "string" ? decoded.name : null,
+        callsign: callsignFromClaims(claims),
         role,
+        allowedSections: sectionsFromClaims(claims),
       };
     } catch (error) {
       if (isInvalidFirebaseCredentialError(error)) return null;
@@ -78,6 +84,6 @@ export async function requirePermission(
   permission: Permission,
 ): Promise<SessionUser> {
   const user = await requireUser();
-  if (!hasPermission(user.role, permission)) redirect("/dashboard");
+  if (!hasPermission(user, permission)) redirect("/dashboard");
   return user;
 }

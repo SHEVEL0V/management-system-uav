@@ -13,7 +13,7 @@ export default async function RepairsPage({
   ]);
   return (
     <RepairsManager
-      canManage={hasPermission(user.role, "repairs.manage")}
+      canManage={hasPermission(user, "repairs.manage")}
       initialDroneId={params.droneId ?? ""}
     />
   );

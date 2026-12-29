@@ -8,8 +8,10 @@ import {
   Button,
   Card,
   CardContent,
+  Checkbox,
   Chip,
   FormControl,
+  FormControlLabel,
   IconButton,
   InputLabel,
   MenuItem,
@@ -25,6 +27,7 @@ import ChevronRight from "@mui/icons-material/ChevronRight";
 import {
   createUnitRequest,
   getRequestsPageData,
+  toggleUnitRequestTask,
   updateUnitRequestStatus,
 } from "@/features/requests/server/actions";
 import type { DictionaryRecord } from "@/features/dictionaries/types";
@@ -98,6 +101,7 @@ export default function RequestsManager({
   const [stackId, setStackId] = useState("");
   const [droneSerial, setDroneSerial] = useState("");
   const [note, setNote] = useState("");
+  const [tasksInput, setTasksInput] = useState("");
   const [units, setUnits] = useState<DictionaryRecord[]>([]);
   const [models, setModels] = useState<DictionaryRecord[]>([]);
   const [stacks, setStacks] = useState<DictionaryRecord[]>([]);
@@ -182,15 +186,20 @@ export default function RequestsManager({
       const result = await createUnitRequest({
         unitId,
         modelId,
-        stackId,
+        stackId: stackId || undefined,
         requestedDate,
         droneSerial: droneSerial.trim() || undefined,
         note,
+        tasks: tasksInput
+          .split(/\r?\n/)
+          .map((line) => line.trim())
+          .filter(Boolean),
       });
       if (result.error) throw new Error(result.error);
       applyData(await loadData());
       setDroneSerial("");
       setNote("");
+      setTasksInput("");
       setSuccessMessage("Заявку створено.");
     } catch (error) {
       setErrorMessage(
@@ -198,6 +207,21 @@ export default function RequestsManager({
       );
     } finally {
       setIsSaving(false);
+    }
+  }
+
+  async function toggleTask(id: string, taskId: string, done: boolean) {
+    setErrorMessage("");
+    try {
+      const result = await toggleUnitRequestTask({ id, taskId, done });
+      if (result.error) throw new Error(result.error);
+      applyData(await loadData());
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Не вдалося оновити дію заявки.",
+      );
     }
   }
 
@@ -318,14 +342,17 @@ export default function RequestsManager({
                     ))}
                   </Select>
                 </FormControl>
-                <FormControl fullWidth required disabled={!modelId}>
-                  <InputLabel id="request-stack-label">Цільовий стек</InputLabel>
+                <FormControl fullWidth disabled={!modelId}>
+                  <InputLabel id="request-stack-label">
+                    Цільовий стек (необов’язково)
+                  </InputLabel>
                   <Select
                     labelId="request-stack-label"
                     value={stackId}
-                    label="Цільовий стек"
+                    label="Цільовий стек (необов’язково)"
                     onChange={(event) => setStackId(event.target.value)}
                   >
+                    <MenuItem value="">Без стеку (за коментарем)</MenuItem>
                     {availableStacks.map((stack) => (
                       <MenuItem key={stack.id} value={stack.id}>
                         {stack.name}
@@ -366,12 +393,18 @@ export default function RequestsManager({
                 minRows={2}
                 slotProps={{ htmlInput: { maxLength: 1000 } }}
               />
+              <TextField
+                label="Дії для майстерні (необов’язково, по одній у рядку)"
+                value={tasksInput}
+                onChange={(event) => setTasksInput(event.target.value)}
+                multiline
+                minRows={2}
+                placeholder="Наприклад: прошити VTX, замінити приймач"
+              />
               <Button
                 type="submit"
                 variant="contained"
-                disabled={
-                  isSaving || !unitId || !modelId || !stackId || !requestedDate
-                }
+                disabled={isSaving || !unitId || !modelId || !requestedDate}
                 sx={{ alignSelf: "flex-start" }}
               >
                 {isSaving ? "Створення…" : "Створити заявку"}
@@ -490,13 +523,52 @@ export default function RequestsManager({
                       />
                     </Stack>
                     <Typography color="text.secondary" sx={{ mt: 0.5, fontSize: 13 }}>
-                      {request.modelName} · {request.stackName}
+                      {request.modelName}
+                      {request.stackName ? ` · ${request.stackName}` : ""}
                       {request.droneSerial ? ` · БПЛА ${request.droneSerial}` : ""}
                     </Typography>
                     {request.note && (
                       <Typography sx={{ mt: 0.75, fontSize: 13 }}>
                         {request.note}
                       </Typography>
+                    )}
+                    {request.tasks.length > 0 && (
+                      <Stack sx={{ mt: 1 }}>
+                        {request.tasks.map((task) => (
+                          <FormControlLabel
+                            key={task.id}
+                            control={
+                              <Checkbox
+                                size="small"
+                                checked={task.done}
+                                disabled={!canManage}
+                                onChange={(event) =>
+                                  void toggleTask(
+                                    request.id,
+                                    task.id,
+                                    event.target.checked,
+                                  )
+                                }
+                              />
+                            }
+                            label={
+                              <Typography
+                                sx={{
+                                  fontSize: 13,
+                                  textDecoration: task.done
+                                    ? "line-through"
+                                    : "none",
+                                }}
+                              >
+                                {task.label}
+                                {task.completedByName
+                                  ? ` — ${task.completedByName}`
+                                  : ""}
+                              </Typography>
+                            }
+                          />
+                        ))}
+                      </Stack>
                     )}
                     <Typography color="text.secondary" sx={{ mt: 0.75, fontSize: 11 }}>
                       Створив: {request.createdByName || "—"}

@@ -1,9 +1,10 @@
 "use server";
 
-import { FieldValue } from "firebase-admin/firestore";
+import { FieldValue, Timestamp } from "firebase-admin/firestore";
 import { hasPermission } from "@/features/auth/access-control";
 import { getAdminFirestore } from "@/lib/firebase-admin";
 import { getCurrentUser } from "@/features/auth/server/session";
+import { getActorLabel } from "@/features/auth/types";
 import type { MaintenanceEvent, RepairPageData } from "@/features/repairs/types";
 import { normalizeAccountingStatus } from "@/features/dictionaries/types";
 import { getSerialAssetId } from "@/features/inventory/lib/ids";
@@ -39,9 +40,7 @@ export async function getRepairPageData(
   const user = await getCurrentUser();
   if (
     !user ||
-    !hasPermission(user.role, "repairs.view") ||
-    !hasPermission(user.role, "inventory.view") ||
-    !hasPermission(user.role, "dictionaries.view")
+    !hasPermission(user, "repairs.view")
   ) {
     return { error: "Access denied." };
   }
@@ -56,22 +55,44 @@ export async function getRepairPageData(
   const droneId = typeof droneIdValue === "string" ? droneIdValue : "";
   const eventsCollection = firestore.collection("maintenanceEvents");
   const eventsQuery = droneId
-    ? eventsCollection.where("droneId", "==", droneId).orderBy("createdAt", "desc").limit(200)
+    ? eventsCollection.where("droneId", "==", droneId)
     : eventsCollection.orderBy("createdAt", "desc").limit(200);
-  const [eventSnapshot, componentSnapshot, assetSnapshot, dictionarySnapshot] = await Promise.all([
+  const [
+    eventSnapshot,
+    componentSnapshot,
+    assetSnapshot,
+    dictionarySnapshot,
+    workTypesSnapshot,
+  ] = await Promise.all([
     eventsQuery.get(),
     droneId
       ? firestore.collection("droneComponents").where("droneId", "==", droneId).get()
       : Promise.resolve(null),
-    firestore.collection("inventoryAssets").limit(500).get(),
+    firestore.collection("inventoryAssets").get(),
     firestore
       .collection("dictionaries")
       .where("kind", "==", "component")
-      .orderBy("name")
-      .limit(500)
+      .get(),
+    firestore
+      .collection("dictionaries")
+      .where("kind", "==", "workType")
       .get(),
   ]);
-  const events: MaintenanceEvent[] = eventSnapshot.docs.flatMap((document) => {
+  const eventDocuments = droneId
+    ? eventSnapshot.docs
+        .filter((document) => document.get("createdAt") instanceof Timestamp)
+        .sort((left, right) => {
+          const leftTime: Timestamp = left.get("createdAt");
+          const rightTime: Timestamp = right.get("createdAt");
+          return (
+            rightTime.seconds - leftTime.seconds ||
+            rightTime.nanoseconds - leftTime.nanoseconds ||
+            Buffer.compare(Buffer.from(right.id), Buffer.from(left.id))
+          );
+        })
+        .slice(0, 200)
+    : eventSnapshot.docs;
+  const events: MaintenanceEvent[] = eventDocuments.flatMap((document) => {
     const data = document.data();
     if (!isEventType(data.eventType)) return [];
     return [
@@ -79,12 +100,16 @@ export async function getRepairPageData(
         id: document.id,
         droneId: String(data.droneId ?? ""),
         droneSerial: String(data.droneSerial ?? ""),
+        droneModelName:
+          typeof data.droneModelName === "string" ? data.droneModelName : null,
         eventType: data.eventType,
         workType: String(data.workType ?? ""),
         details: String(data.details ?? ""),
         componentName: typeof data.componentName === "string" ? data.componentName : null,
         componentSerial: typeof data.componentSerial === "string" ? data.componentSerial : null,
         firmwareVersion: typeof data.firmwareVersion === "string" ? data.firmwareVersion : null,
+        accountingStatus: normalizeAccountingStatus(data.accountingStatus),
+        requestId: typeof data.requestId === "string" ? data.requestId : null,
         requiresQualityAct: data.requiresQualityAct === true,
         performedBy: String(data.performedBy ?? ""),
         performedByName: String(data.performedByName ?? ""),
@@ -117,28 +142,57 @@ export async function getRepairPageData(
     };
   });
 
-  const components: RepairPageData["components"] = dictionarySnapshot.docs.map((document) => {
-    const data = document.data();
-    return {
-      id: document.id,
-      kind: "component",
-      name: String(data.name ?? ""),
-      nomenclatureCode: String(data.nomenclatureCode ?? ""),
-      category: String(data.category ?? ""),
-      accountingStatus: normalizeAccountingStatus(data.accountingStatus),
-      trackingMode:
-        data.trackingMode === "serialized" || data.trackingMode === "quantity"
-          ? data.trackingMode
-          : null,
-      note: String(data.note ?? ""),
-      active: data.active !== false,
-    };
-  });
+  const components: RepairPageData["components"] = dictionarySnapshot.docs
+    .filter((document) => typeof document.get("name") === "string")
+    .sort(
+      (left, right) =>
+        Buffer.compare(Buffer.from(left.get("name")), Buffer.from(right.get("name"))) ||
+        Buffer.compare(Buffer.from(left.id), Buffer.from(right.id)),
+    )
+    .slice(0, 500)
+    .map((document) => {
+      const data = document.data();
+      return {
+        id: document.id,
+        kind: "component",
+        name: String(data.name ?? ""),
+        nomenclatureCode: String(data.nomenclatureCode ?? ""),
+        category: String(data.category ?? ""),
+        accountingStatus: normalizeAccountingStatus(data.accountingStatus),
+        trackingMode:
+          data.trackingMode === "serialized" || data.trackingMode === "quantity"
+            ? data.trackingMode
+            : null,
+        note: String(data.note ?? ""),
+        active: data.active !== false,
+      };
+    });
+
+  const workTypes: RepairPageData["workTypes"] = workTypesSnapshot.docs
+    .filter((document) => document.data().active !== false && typeof document.get("name") === "string")
+    .sort((left, right) =>
+      String(left.get("name")).localeCompare(String(right.get("name")), "uk"),
+    )
+    .map((document) => {
+      const data = document.data();
+      return {
+        id: document.id,
+        kind: "workType",
+        name: String(data.name ?? ""),
+        nomenclatureCode: "",
+        category: "",
+        accountingStatus: null,
+        trackingMode: null,
+        note: String(data.note ?? ""),
+        active: data.active !== false,
+      };
+    });
 
   return {
     events,
     assets,
     components,
+    workTypes,
     installedComponents:
       componentSnapshot?.docs.map((document) => {
         const data = document.data();
@@ -157,7 +211,7 @@ export async function recordMaintenanceEvent(
   payload: unknown,
 ): Promise<{ id: string } | { error: string }> {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, "repairs.manage")) {
+  if (!user || !hasPermission(user, "repairs.manage")) {
     return { error: "Access denied." };
   }
 
@@ -179,6 +233,7 @@ export async function recordMaintenanceEvent(
   if (droneSerials.length > 100 || new Set(droneSerials).size !== droneSerials.length) {
     return { error: "Вкажіть до 100 унікальних серійних номерів БПЛА." };
   }
+  const requestId = payload.requestId ? text(payload.requestId, 128) : null;
 
   let droneId = text(payload.droneId, 128) ?? "";
   let uavBySerial: Map<string, { id: string; data: FirebaseFirestore.DocumentData }> | null = null;
@@ -187,7 +242,6 @@ export async function recordMaintenanceEvent(
     const uavSnapshot = await firestore
       .collection("inventoryAssets")
       .where("kind", "==", "uav")
-      .limit(500)
       .get();
     uavBySerial = new Map(
       uavSnapshot.docs
@@ -227,7 +281,7 @@ export async function recordMaintenanceEvent(
   const drone = droneSnapshot.data()!;
   const eventReference = firestore.collection("maintenanceEvents").doc();
   const movementReference = firestore.collection("stockMovements").doc();
-  const performedByName = user.displayName || user.email || user.uid;
+  const performedByName = getActorLabel(user);
 
   try {
     if (payload.eventType === "work") {
@@ -237,40 +291,48 @@ export async function recordMaintenanceEvent(
         return { error: "Enter the work type and details." };
       }
       if (droneSerials.length > 1 && uavBySerial) {
-        await Promise.all(
-          droneSerials.map((serial) => {
-            const target = uavBySerial!.get(serial);
-            return firestore
-              .collection("maintenanceEvents")
-              .doc()
-              .set({
-                droneId: target?.id ?? "",
-                droneSerial: serial,
-                eventType: "work",
-                workType,
-                details,
-                componentName: null,
-                componentSerial: null,
-                firmwareVersion: null,
-                requiresQualityAct: false,
-                performedBy: user.uid,
-                performedByName,
-                createdAt: FieldValue.serverTimestamp(),
-              });
-          }),
-        );
-        return { id: eventReference.id };
+        const batch = firestore.batch();
+        let firstId = "";
+        for (const serial of droneSerials) {
+          const target = uavBySerial.get(serial)!;
+          const ref = firestore.collection("maintenanceEvents").doc();
+          if (!firstId) firstId = ref.id;
+          batch.set(ref, {
+            droneId: target.id,
+            droneSerial: serial,
+            droneModelId: String(target.data.itemId ?? ""),
+            droneModelName: String(target.data.itemName ?? ""),
+            eventType: "work",
+            workType,
+            details,
+            componentName: null,
+            componentSerial: null,
+            firmwareVersion: null,
+            accountingStatus: null,
+            requestId,
+            requiresQualityAct: false,
+            performedBy: user.uid,
+            performedByName,
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        }
+        await batch.commit();
+        return { id: firstId };
       }
 
       await eventReference.set({
         droneId,
         droneSerial: String(drone.serialNumber ?? ""),
+        droneModelId: String(drone.itemId ?? ""),
+        droneModelName: String(drone.itemName ?? ""),
         eventType: "work",
         workType,
         details,
         componentName: null,
         componentSerial: null,
         firmwareVersion: null,
+        accountingStatus: null,
+        requestId,
         requiresQualityAct: false,
         performedBy: user.uid,
         performedByName,
@@ -295,29 +357,33 @@ export async function recordMaintenanceEvent(
         return { error: "Enter a module and firmware version." };
       }
       if (!componentAssetId && droneSerials.length > 1 && uavBySerial) {
-        await Promise.all(
-          droneSerials.map((serial) => {
-            const target = uavBySerial!.get(serial);
-            return firestore
-              .collection("maintenanceEvents")
-              .doc()
-              .set({
-                droneId: target?.id ?? "",
-                droneSerial: serial,
-                eventType: "firmware",
-                workType: "Встановлення прошивки",
-                details,
-                componentName: moduleName,
-                componentSerial: null,
-                firmwareVersion,
-                requiresQualityAct: false,
-                performedBy: user.uid,
-                performedByName,
-                createdAt: FieldValue.serverTimestamp(),
-              });
-          }),
-        );
-        return { id: eventReference.id };
+        const batch = firestore.batch();
+        let firstId = "";
+        for (const serial of droneSerials) {
+          const target = uavBySerial.get(serial)!;
+          const ref = firestore.collection("maintenanceEvents").doc();
+          if (!firstId) firstId = ref.id;
+          batch.set(ref, {
+            droneId: target.id,
+            droneSerial: serial,
+            droneModelId: String(target.data.itemId ?? ""),
+            droneModelName: String(target.data.itemName ?? ""),
+            eventType: "firmware",
+            workType: "Встановлення прошивки",
+            details,
+            componentName: moduleName,
+            componentSerial: null,
+            firmwareVersion,
+            accountingStatus: null,
+            requestId,
+            requiresQualityAct: false,
+            performedBy: user.uid,
+            performedByName,
+            createdAt: FieldValue.serverTimestamp(),
+          });
+        }
+        await batch.commit();
+        return { id: firstId };
       }
 
       if (componentAssetId) {
@@ -339,12 +405,17 @@ export async function recordMaintenanceEvent(
           transaction.create(eventReference, {
             droneId,
             droneSerial: String(drone.serialNumber ?? ""),
+            droneModelId: String(drone.itemId ?? ""),
+            droneModelName: String(drone.itemName ?? ""),
             eventType: "firmware",
             workType: "Встановлення прошивки",
             details,
             componentName: componentSnapshot.data()?.itemName ?? moduleName,
             componentSerial: componentSnapshot.data()?.serialNumber ?? null,
             firmwareVersion,
+            accountingStatus:
+              normalizeAccountingStatus(componentSnapshot.data()?.accountingStatus),
+            requestId,
             requiresQualityAct: false,
             performedBy: user.uid,
             performedByName,
@@ -355,12 +426,16 @@ export async function recordMaintenanceEvent(
         await eventReference.set({
           droneId,
           droneSerial: String(drone.serialNumber ?? ""),
+          droneModelId: String(drone.itemId ?? ""),
+          droneModelName: String(drone.itemName ?? ""),
           eventType: "firmware",
           workType: "Встановлення прошивки",
           details,
           componentName: moduleName,
           componentSerial: null,
           firmwareVersion,
+          accountingStatus: null,
+          requestId,
           requiresQualityAct: false,
           performedBy: user.uid,
           performedByName,
@@ -404,7 +479,6 @@ export async function recordMaintenanceEvent(
     }
 
     const normalizedStatus = normalizeAccountingStatus(component.accountingStatus);
-    const requiresQualityAct = normalizedStatus === "brigade" || normalizedStatus === "procurement";
     const eventType = payload.eventType;
 
     if (componentAssetId) {
@@ -427,6 +501,27 @@ export async function recordMaintenanceEvent(
         }
 
         const asset = assetSnapshot.data()!;
+        const assetStatus =
+          normalizeAccountingStatus(asset.accountingStatus) ??
+          normalizedStatus ??
+          "brigade";
+        const eventRequiresQualityAct =
+          assetStatus === "brigade" || assetStatus === "procurement";
+        const droneUnitId =
+          typeof currentDrone.assignedUnitId === "string"
+            ? currentDrone.assignedUnitId
+            : null;
+        const droneUnitName =
+          typeof currentDrone.assignedUnitName === "string"
+            ? currentDrone.assignedUnitName
+            : null;
+        const assetUnitId =
+          typeof asset.assignedUnitId === "string" ? asset.assignedUnitId : null;
+        const assetUnitName =
+          typeof asset.assignedUnitName === "string"
+            ? asset.assignedUnitName
+            : null;
+
         if (eventType === "install") {
           if (asset.state !== "stock") {
             throw new RepairError(
@@ -436,11 +531,17 @@ export async function recordMaintenanceEvent(
               409,
             );
           }
+          if (assetUnitId && droneUnitId && assetUnitId !== droneUnitId) {
+            throw new RepairError(
+              `Обладнання «${asset.serialNumber}» належить іншому підрозділу (${assetUnitName || assetUnitId}). Встановлення заблоковано до офіційної передачі.`,
+              409,
+            );
+          }
           transaction.update(assetReference, {
             state: "installed",
             assignedDroneId: droneId,
-            assignedUnitId: currentDrone.assignedUnitId ?? null,
-            assignedUnitName: currentDrone.assignedUnitName ?? null,
+            assignedUnitId: assetUnitId ?? droneUnitId,
+            assignedUnitName: assetUnitName ?? droneUnitName,
             updatedAt: FieldValue.serverTimestamp(),
           });
         } else {
@@ -450,8 +551,8 @@ export async function recordMaintenanceEvent(
           transaction.update(assetReference, {
             state: "stock",
             assignedDroneId: null,
-            assignedUnitId: null,
-            assignedUnitName: null,
+            assignedUnitId: assetUnitId ?? droneUnitId,
+            assignedUnitName: assetUnitName ?? droneUnitName,
             updatedAt: FieldValue.serverTimestamp(),
           });
         }
@@ -459,6 +560,8 @@ export async function recordMaintenanceEvent(
         transaction.create(eventReference, {
           droneId,
           droneSerial: String(drone.serialNumber ?? ""),
+          droneModelId: String(currentDrone.itemId ?? ""),
+          droneModelName: String(currentDrone.itemName ?? ""),
           eventType,
           workType: eventType === "install" ? "Встановлення комплектуючої" : "Зняття комплектуючої",
           details: typeof payload.details === "string" ? payload.details.trim() : "",
@@ -466,7 +569,9 @@ export async function recordMaintenanceEvent(
           componentName,
           componentSerial: asset.serialNumber,
           firmwareVersion: asset.firmwareVersion ?? null,
-          requiresQualityAct,
+          accountingStatus: assetStatus,
+          requestId,
+          requiresQualityAct: eventRequiresQualityAct,
           performedBy: user.uid,
           performedByName,
           createdAt: FieldValue.serverTimestamp(),
@@ -476,6 +581,9 @@ export async function recordMaintenanceEvent(
           kind: "component",
           itemId: componentId,
           itemName: componentName,
+          unitId: assetUnitId ?? droneUnitId,
+          unitName: assetUnitName ?? droneUnitName,
+          accountingStatus: assetStatus,
           serialNumbers: [asset.serialNumber],
           droneId,
           performedBy: user.uid,
@@ -484,7 +592,16 @@ export async function recordMaintenanceEvent(
         });
       });
     } else {
-      const balanceReference = firestore.collection("stockBalances").doc(componentId);
+      const droneUnitId =
+        typeof drone.assignedUnitId === "string" ? drone.assignedUnitId : null;
+      if (!droneUnitId) {
+        return {
+          error: "Для роботи з кількісними комплектуючими БПЛА має бути закріплений за підрозділом.",
+        };
+      }
+      const balanceReference = firestore
+        .collection("unitStockBalances")
+        .doc(`${droneUnitId}__${componentId}`);
       const installedReference = firestore
         .collection("droneComponents")
         .doc(`${droneId}__${componentId}`);
@@ -501,26 +618,50 @@ export async function recordMaintenanceEvent(
         if (currentDrone.assignedUnitId !== drone.assignedUnitId) {
           throw new RepairError("UAV assignment changed; retry the operation.", 409);
         }
-        const balance = Number(balanceSnapshot.data()?.quantity ?? 0);
+        const unitName =
+          typeof currentDrone.assignedUnitName === "string"
+            ? currentDrone.assignedUnitName
+            : String(balanceSnapshot.data()?.unitName ?? droneUnitId);
+        const warehouseQuantity = Number(
+          balanceSnapshot.data()?.warehouseQuantity ?? 0,
+        );
+        const issuedQuantity = Number(balanceSnapshot.data()?.quantity ?? 0);
         const installed = Number(installedSnapshot.data()?.quantity ?? 0);
         const amount = quantity as number;
 
-        if (eventType === "install" && balance < amount) {
-          throw new RepairError("Insufficient component stock.", 409);
+        if (eventType === "install" && warehouseQuantity < amount) {
+          throw new RepairError(
+            `Недостатньо комплектуючої на складі для підрозділу «${unitName}».`,
+            409,
+          );
         }
         if (eventType === "remove" && installed < amount) {
           throw new RepairError("The UAV does not have that many installed components.", 409);
         }
 
-        const nextBalance = eventType === "install" ? balance - amount : balance + amount;
-        const nextInstalled = eventType === "install" ? installed + amount : installed - amount;
+        const nextWarehouse =
+          eventType === "install"
+            ? warehouseQuantity - amount
+            : warehouseQuantity + amount;
+        const nextInstalled =
+          eventType === "install" ? installed + amount : installed - amount;
+        const assetStatus =
+          normalizeAccountingStatus(balanceSnapshot.data()?.accountingStatus) ??
+          normalizedStatus ??
+          "brigade";
+        const eventRequiresQualityAct =
+          assetStatus === "brigade" || assetStatus === "procurement";
+
         transaction.set(
           balanceReference,
           {
+            unitId: droneUnitId,
+            unitName,
             componentName,
             componentId,
-            accountingStatus: component.accountingStatus,
-            quantity: nextBalance,
+            accountingStatus: assetStatus,
+            quantity: issuedQuantity,
+            warehouseQuantity: nextWarehouse,
             updatedAt: FieldValue.serverTimestamp(),
           },
           { merge: true },
@@ -539,6 +680,8 @@ export async function recordMaintenanceEvent(
         transaction.create(eventReference, {
           droneId,
           droneSerial: String(drone.serialNumber ?? ""),
+          droneModelId: String(currentDrone.itemId ?? ""),
+          droneModelName: String(currentDrone.itemName ?? ""),
           eventType,
           workType: eventType === "install" ? "Встановлення комплектуючої" : "Зняття комплектуючої",
           details: typeof payload.details === "string" ? payload.details.trim() : "",
@@ -547,7 +690,9 @@ export async function recordMaintenanceEvent(
           componentSerial: null,
           quantity: amount,
           firmwareVersion: null,
-          requiresQualityAct,
+          accountingStatus: assetStatus,
+          requestId,
+          requiresQualityAct: eventRequiresQualityAct,
           performedBy: user.uid,
           performedByName,
           createdAt: FieldValue.serverTimestamp(),
@@ -557,6 +702,9 @@ export async function recordMaintenanceEvent(
           kind: "component",
           itemId: componentId,
           itemName: componentName,
+          unitId: droneUnitId,
+          unitName,
+          accountingStatus: assetStatus,
           quantity: amount,
           droneId,
           performedBy: user.uid,

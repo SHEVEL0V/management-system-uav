@@ -43,6 +43,12 @@ const eventLabels: Record<EventKind, string> = {
   firmware: "Прошивка",
 };
 
+const accountingStatusLabels: Record<string, string> = {
+  brigade: "Бригада",
+  procurement: "Закупівля",
+  volunteers: "Волонтери",
+};
+
 export default function RepairsManager({
   canManage,
   initialDroneId,
@@ -52,6 +58,7 @@ export default function RepairsManager({
 }) {
   const [drones, setDrones] = useState<InventoryAsset[]>([]);
   const [components, setComponents] = useState<DictionaryRecord[]>([]);
+  const [workTypes, setWorkTypes] = useState<DictionaryRecord[]>([]);
   const [events, setEvents] = useState<MaintenanceEvent[]>([]);
   const [installedComponents, setInstalledComponents] = useState<
     InstalledComponent[]
@@ -74,6 +81,7 @@ export default function RepairsManager({
   const selectedComponent = components.find(
     (component) => component.id === componentId,
   );
+  const selectedDrone = drones.find((drone) => drone.id === droneId) ?? null;
   const isSerialized = selectedComponent?.trackingMode === "serialized";
   const [allAssets, setAllAssets] = useState<InventoryAsset[]>([]);
   const availableComponentAssets = allAssets.filter((asset) => {
@@ -101,6 +109,7 @@ export default function RepairsManager({
         setAllAssets(assets);
         setDrones(assets.filter((asset) => asset.kind === "uav"));
         setComponents(result.components.filter((record) => record.active));
+        setWorkTypes(result.workTypes.filter((record) => record.active));
         setEvents(result.events);
         setInstalledComponents(result.installedComponents);
         const initialDrone = assets.find(
@@ -374,12 +383,40 @@ export default function RepairsManager({
               </FormControl>
 
               {eventType === "work" && (
-                <TextField
-                  label="Вид робіт"
-                  value={workType}
-                  onChange={(event) => setWorkType(event.target.value)}
-                  required
-                />
+                <Stack spacing={2}>
+                  {workTypes.length > 0 && (
+                    <FormControl fullWidth>
+                      <InputLabel id="repair-work-type-label">
+                        Вид робіт зі словника
+                      </InputLabel>
+                      <Select
+                        labelId="repair-work-type-label"
+                        value={
+                          workTypes.some((item) => item.name === workType)
+                            ? workType
+                            : ""
+                        }
+                        label="Вид робіт зі словника"
+                        onChange={(event) => {
+                          if (event.target.value) setWorkType(event.target.value);
+                        }}
+                      >
+                        <MenuItem value="">Ввести вручну</MenuItem>
+                        {workTypes.map((item) => (
+                          <MenuItem key={item.id} value={item.name}>
+                            {item.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  )}
+                  <TextField
+                    label="Вид робіт"
+                    value={workType}
+                    onChange={(event) => setWorkType(event.target.value)}
+                    required
+                  />
+                </Stack>
               )}
 
               {(eventType === "install" || eventType === "remove") && (
@@ -419,11 +456,27 @@ export default function RepairsManager({
                             setComponentAssetId(event.target.value)
                           }
                         >
-                          {availableComponentAssets.map((asset) => (
-                            <MenuItem key={asset.id} value={asset.id}>
-                              {asset.serialNumber} ({asset.itemName})
-                            </MenuItem>
-                          ))}
+                          {availableComponentAssets.map((asset) => {
+                            const mismatch =
+                              eventType === "install" &&
+                              asset.assignedUnitId &&
+                              selectedDrone?.assignedUnitId &&
+                              asset.assignedUnitId !==
+                                selectedDrone.assignedUnitId;
+                            return (
+                              <MenuItem
+                                key={asset.id}
+                                value={asset.id}
+                                disabled={Boolean(mismatch)}
+                              >
+                                {asset.serialNumber} ({asset.itemName}
+                                {asset.assignedUnitName
+                                  ? ` · ${asset.assignedUnitName}`
+                                  : ""}
+                                {mismatch ? " — інший підрозділ" : ""})
+                              </MenuItem>
+                            );
+                          })}
                         </Select>
                       </FormControl>
                     </Stack>
@@ -524,7 +577,7 @@ export default function RepairsManager({
                 <TableCell>БПЛА</TableCell>
                 <TableCell>Подія</TableCell>
                 <TableCell>Деталі</TableCell>
-                <TableCell>Виконавець</TableCell>
+                <TableCell>Виконавець (позивний)</TableCell>
                 <TableCell>Облік</TableCell>
               </TableRow>
             </TableHead>
@@ -536,7 +589,18 @@ export default function RepairsManager({
                       ? new Date(event.createdAt).toLocaleString("uk-UA")
                       : "—"}
                   </TableCell>
-                  <TableCell>{event.droneSerial}</TableCell>
+                  <TableCell>
+                    {event.droneSerial}
+                    {event.droneModelName && (
+                      <Typography
+                        color="text.secondary"
+                        variant="caption"
+                        sx={{ display: "block" }}
+                      >
+                        {event.droneModelName}
+                      </Typography>
+                    )}
+                  </TableCell>
                   <TableCell>{event.workType}</TableCell>
                   <TableCell>
                     {[
@@ -561,7 +625,11 @@ export default function RepairsManager({
                   </TableCell>
                   <TableCell>{event.performedByName}</TableCell>
                   <TableCell>
-                    {event.requiresQualityAct ? "Потребує акта" : "—"}
+                    {event.accountingStatus
+                      ? accountingStatusLabels[event.accountingStatus] ??
+                        event.accountingStatus
+                      : "—"}
+                    {event.requiresQualityAct ? " (акт)" : ""}
                   </TableCell>
                 </TableRow>
               ))}

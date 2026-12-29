@@ -37,6 +37,7 @@ const kindLabels: Record<DictionaryKind, string> = {
   uavModel: "БПЛА",
   unit: "Підрозділи",
   stack: "Стеки",
+  workType: "Типи робіт",
 };
 
 const accountingStatusLabels = {
@@ -305,13 +306,19 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
               </Typography>
               <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
                 <TextField
-                  label={kind === "unit" ? "Назва підрозділу / організації" : "Назва"}
+                  label={
+                    kind === "unit"
+                      ? "Назва підрозділу / організації"
+                      : kind === "workType"
+                        ? "Назва роботи"
+                        : "Назва"
+                  }
                   value={draft.name}
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                   required
                   fullWidth
                 />
-                {kind !== "unit" && (
+                {kind !== "unit" && kind !== "workType" && (
                   <TextField
                     label="Номенклатурний код"
                     value={draft.nomenclatureCode}
@@ -324,7 +331,7 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
                     fullWidth
                   />
                 )}
-                {kind !== "unit" && kind !== "stack" && (
+                {kind !== "unit" && kind !== "stack" && kind !== "workType" && (
                   <TextField
                     label="Категорія"
                     value={draft.category}

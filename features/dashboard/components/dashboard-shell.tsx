@@ -26,7 +26,6 @@ import PeopleOutlined from "@mui/icons-material/PeopleOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import Inventory2Outlined from "@mui/icons-material/Inventory2Outlined";
 import LibraryBooksOutlined from "@mui/icons-material/LibraryBooksOutlined";
-import LayersOutlined from "@mui/icons-material/LayersOutlined";
 import MenuOutlined from "@mui/icons-material/MenuOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import DarkModeOutlined from "@mui/icons-material/DarkModeOutlined";
@@ -59,12 +58,6 @@ const navigation = [
     permission: "dictionaries.view",
   },
   {
-    label: "Комплектації",
-    href: "/dashboard/batches",
-    icon: LayersOutlined,
-    permission: "batches.view",
-  },
-  {
     label: "Склад",
     href: "/dashboard/inventory",
     icon: Inventory2Outlined,
@@ -92,17 +85,17 @@ const navigation = [
 
 function NavigationList({
   onNavigate,
-  role,
+  user,
 }: {
   onNavigate: () => void;
-  role: SessionUser["role"];
+  user: SessionUser;
 }) {
   const pathname = usePathname();
 
   return (
     <List disablePadding>
       {navigation
-        .filter((item) => hasPermission(role, item.permission))
+        .filter((item) => hasPermission(user, item.permission))
         .map((item) => {
           const Icon = item.icon;
           const selected =
@@ -169,7 +162,7 @@ function Sidebar({
   user: SessionUser;
   onLogout: () => void;
 }) {
-  const name = user.displayName || user.email || "Адміністратор";
+  const name = user.callsign || user.displayName || user.email || "Адміністратор";
   const initial = name.charAt(0).toLocaleUpperCase("uk");
 
   return (
@@ -214,11 +207,11 @@ function Sidebar({
         РОБОЧИЙ ПРОСТІР
       </Typography>
       <Suspense fallback={<NavigationFallback />}>
-        <NavigationList onNavigate={onNavigate} role={user.role} />
+        <NavigationList onNavigate={onNavigate} user={user} />
       </Suspense>
 
       <Box sx={{ mt: "auto" }}>
-        {hasPermission(user.role, "settings.manage") && (
+        {hasPermission(user, "settings.manage") && (
           <ListItemButton
             component={Link}
             href="/dashboard/settings"

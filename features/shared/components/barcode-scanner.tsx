@@ -12,21 +12,6 @@ import {
   Stack,
 } from "@mui/material";
 
-type Html5QrcodeInstance = {
-  start(
-    camera: { facingMode: "environment" },
-    config: { fps: number; qrbox: number; aspectRatio: number },
-    onSuccess: (decodedText: string) => void,
-    onError: (errorMessage: string) => void,
-  ): Promise<null>;
-  stop(): Promise<void>;
-  scanFileV2(
-    file: File,
-    showImage: boolean,
-  ): Promise<{ decodedText: string }>;
-  clear(): void;
-};
-
 export default function BarcodeScanner({
   onDetected,
 }: {
@@ -34,9 +19,12 @@ export default function BarcodeScanner({
 }) {
   const [open, setOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
-  const scannerRef = useRef<Html5QrcodeInstance | null>(null);
   const onDetectedRef = useRef(onDetected);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const videoRef = useRef<HTMLVideoElement>(null);
+  const streamRef = useRef<MediaStream | null>(null);
+  const animationFrameRef = useRef<number | null>(null);
+  const scanInProgressRef = useRef(false);
 
   useEffect(() => {
     onDetectedRef.current = onDetected;
@@ -46,6 +34,7 @@ export default function BarcodeScanner({
     if (!open) return;
 
     let cancelled = false;
+    const videoElement = videoRef.current;
 
     async function startScanner() {
       if (
@@ -66,35 +55,73 @@ export default function BarcodeScanner({
       }
 
       try {
-        const { Html5Qrcode } = await import("html5-qrcode");
+        const { readBarcodes } = await import("zxing-wasm/reader");
         if (cancelled) return;
 
-        const scanner = new Html5Qrcode("barcode-camera-region", {
-          verbose: false,
-          formatsToSupport: [
-            2,
-            3,
-            4,
-            5,
-            9,
-            10,
-            14,
-            15,
-          ],
-        }) as unknown as Html5QrcodeInstance;
-        scannerRef.current = scanner;
+        const stream = await navigator.mediaDevices.getUserMedia({
+          video: { facingMode: { ideal: "environment" } },
+          audio: false,
+        });
+        if (cancelled) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
 
-        await scanner.start(
-          { facingMode: "environment" },
-          { fps: 12, qrbox: 260, aspectRatio: 1.333 },
-          (decodedText) => {
-            const value = decodedText.trim();
-            if (!value) return;
-            onDetectedRef.current(value);
-            setOpen(false);
-          },
-          () => undefined,
-        );
+        streamRef.current = stream;
+        const video = videoElement;
+        if (!video) throw new Error("Відеоелемент камери недоступний.");
+        video.srcObject = stream;
+        await video.play();
+
+        const canvas = document.createElement("canvas");
+        let lastScanAt = 0;
+
+        const scanFrame = (timestamp: number) => {
+          if (cancelled) return;
+          animationFrameRef.current = requestAnimationFrame(scanFrame);
+          if (
+            scanInProgressRef.current ||
+            timestamp - lastScanAt < 250 ||
+            video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+            video.videoWidth === 0 ||
+            video.videoHeight === 0
+          ) {
+            return;
+          }
+
+          lastScanAt = timestamp;
+          scanInProgressRef.current = true;
+          canvas.width = video.videoWidth;
+          canvas.height = video.videoHeight;
+          const context = canvas.getContext("2d");
+          if (!context) {
+            scanInProgressRef.current = false;
+            return;
+          }
+          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+          void readBarcodes(
+            context.getImageData(0, 0, canvas.width, canvas.height),
+            {
+              formats: ["AllReadable"],
+              maxNumberOfSymbols: 1,
+              tryHarder: true,
+            },
+          )
+            .then((results) => {
+              const value = results[0]?.text.trim();
+              if (value && !cancelled) {
+                onDetectedRef.current(value);
+                setOpen(false);
+              }
+            })
+            .catch(() => undefined)
+            .finally(() => {
+              scanInProgressRef.current = false;
+            });
+        };
+
+        animationFrameRef.current = requestAnimationFrame(scanFrame);
       } catch (error) {
         if (cancelled) return;
         const message =
@@ -111,12 +138,15 @@ export default function BarcodeScanner({
 
     return () => {
       cancelled = true;
-      const scanner = scannerRef.current;
-      scannerRef.current = null;
-      if (scanner) {
-        void scanner.stop().catch(() => undefined).finally(() => {
-          scanner.clear();
-        });
+      if (animationFrameRef.current !== null) {
+        cancelAnimationFrame(animationFrameRef.current);
+        animationFrameRef.current = null;
+      }
+      streamRef.current?.getTracks().forEach((track) => track.stop());
+      streamRef.current = null;
+      if (videoElement) {
+        videoElement.pause();
+        videoElement.srcObject = null;
       }
     };
   }, [open]);
@@ -124,16 +154,16 @@ export default function BarcodeScanner({
   async function scanPhoto(file: File) {
     setErrorMessage("");
     try {
-      const { Html5Qrcode } = await import("html5-qrcode");
-      const scanner = new Html5Qrcode("barcode-photo-scanner", {
-        verbose: false,
-      }) as unknown as Html5QrcodeInstance;
-      const result = await scanner.scanFileV2(file, false);
-      const value = result.decodedText.trim();
+      const { readBarcodes } = await import("zxing-wasm/reader");
+      const results = await readBarcodes(file, {
+        formats: ["AllReadable"],
+        maxNumberOfSymbols: 1,
+        tryHarder: true,
+      });
+      const value = results[0]?.text.trim();
       if (!value) throw new Error("Штрихкод не розпізнано.");
       onDetectedRef.current(value);
       setOpen(false);
-      scanner.clear();
     } catch {
       setErrorMessage(
         "Не вдалося розпізнати штрихкод на фото. Спробуйте чіткіше зображення.",
@@ -170,21 +200,27 @@ export default function BarcodeScanner({
             </Alert>
           )}
           <Box
-            id="barcode-camera-region"
             sx={{
               width: "100%",
               minHeight: 260,
               borderRadius: 2,
               overflow: "hidden",
               bgcolor: "common.black",
-              "& video": {
-                width: "100%",
-                height: "260px",
-                objectFit: "cover",
-              },
             }}
-          />
-          <Box id="barcode-photo-scanner" sx={{ display: "none" }} />
+          >
+            <video
+              ref={videoRef}
+              autoPlay
+              muted
+              playsInline
+              style={{
+                display: "block",
+                width: "100%",
+                height: 260,
+                objectFit: "cover",
+              }}
+            />
+          </Box>
           <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
             <Button
               type="button"

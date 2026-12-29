@@ -24,20 +24,28 @@ import type { SelectChangeEvent } from "@mui/material/Select";
 import BarcodeScanner from "@/features/shared/components/barcode-scanner";
 import {
   getInventoryPageData,
+  reconcileUnassignedBalance,
   recordInventoryMovement,
 } from "@/features/inventory/server/actions";
 import type {
   InventoryAsset,
   InventoryKind,
+  QualityStatRow,
   StockBalance,
+  StockMovementSummary,
   UnitStockBalance,
 } from "@/features/inventory/types";
-import type { DictionaryRecord } from "@/features/dictionaries/types";
+import type {
+  AccountingStatus,
+  DictionaryRecord,
+} from "@/features/dictionaries/types";
 
 type StockData = {
   assets: InventoryAsset[];
   balances: StockBalance[];
   unitBalances: UnitStockBalance[];
+  movements: StockMovementSummary[];
+  qualityStats: QualityStatRow[];
 };
 
 type InventoryLoad = {
@@ -52,11 +60,33 @@ const stateLabels = {
   installed: "Встановлено",
 };
 
-const accountingStatusLabels = {
+const accountingStatusLabels: Record<AccountingStatus, string> = {
   brigade: "Бригада",
   procurement: "Закупівля",
   volunteers: "Волонтери",
 };
+
+const movementActionLabels: Record<string, string> = {
+  receive: "Прийом",
+  return: "Повернення",
+  issue: "Видача",
+  install: "Встановлення",
+  remove: "Зняття",
+  reconcile: "Розподіл",
+};
+
+function formatDate(value: string | null | undefined): string {
+  if (!value) return "—";
+  const date = new Date(value);
+  if (Number.isNaN(date.getTime())) return "—";
+  return date.toLocaleString("uk-UA", {
+    year: "numeric",
+    month: "2-digit",
+    day: "2-digit",
+    hour: "2-digit",
+    minute: "2-digit",
+  });
+}
 
 export default function InventoryManager({
   canManage,
@@ -67,6 +97,8 @@ export default function InventoryManager({
     assets: [],
     balances: [],
     unitBalances: [],
+    movements: [],
+    qualityStats: [],
   });
   const [items, setItems] = useState<DictionaryRecord[]>([]);
   const [units, setUnits] = useState<DictionaryRecord[]>([]);
@@ -74,8 +106,17 @@ export default function InventoryManager({
   const [itemId, setItemId] = useState("");
   const [unitId, setUnitId] = useState("");
   const [action, setAction] = useState<"receive" | "issue">("receive");
+  const [receiveMode, setReceiveMode] = useState<"new" | "return">("new");
+  const [accountingStatus, setAccountingStatus] =
+    useState<AccountingStatus>("brigade");
   const [serialInput, setSerialInput] = useState("");
   const [quantity, setQuantity] = useState(1);
+  const [reconcileUnitByComponent, setReconcileUnitByComponent] = useState<
+    Record<string, string>
+  >({});
+  const [reconcileQtyByComponent, setReconcileQtyByComponent] = useState<
+    Record<string, number>
+  >({});
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -146,24 +187,34 @@ export default function InventoryManager({
     );
   }
 
+  const parsedSerials = useMemo(
+    () =>
+      serialInput
+        .split(/\r?\n/)
+        .map((serial) => serial.trim())
+        .filter(Boolean),
+    [serialInput],
+  );
+  const uniqueSerialCount = useMemo(
+    () => new Set(parsedSerials).size,
+    [parsedSerials],
+  );
+
   async function submitMovement(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault();
     setErrorMessage("");
     setSuccessMessage("");
     setIsSaving(true);
 
-    const serialNumbers = serialInput
-      .split(/\r?\n/)
-      .map((serial) => serial.trim())
-      .filter(Boolean);
-
     try {
       const result = await recordInventoryMovement({
         action,
+        receiveMode,
         kind,
         itemId,
-        unitId: unitId || undefined,
-        ...(isSerialized ? { serialNumbers } : { quantity }),
+        unitId,
+        accountingStatus,
+        ...(isSerialized ? { serialNumbers: parsedSerials } : { quantity }),
       });
       if (result.error) {
         throw new Error(result.error || "Не вдалося провести складську операцію.");
@@ -176,13 +227,47 @@ export default function InventoryManager({
       setSerialInput("");
       setQuantity(1);
       setSuccessMessage(
-        `${action === "receive" ? "Прийнято" : "Видано"}: ${result.quantity ?? 0}.`,
+        `${action === "receive" ? (receiveMode === "return" ? "Повернуто" : "Прийнято") : "Видано"}: ${result.quantity ?? 0}.`,
       );
     } catch (error) {
       setErrorMessage(
         error instanceof Error
           ? error.message
           : "Не вдалося провести складську операцію.",
+      );
+    } finally {
+      setIsSaving(false);
+    }
+  }
+
+  async function handleReconcile(balance: StockBalance) {
+    const targetUnitId = reconcileUnitByComponent[balance.componentId] ?? "";
+    const targetQty =
+      reconcileQtyByComponent[balance.componentId] ?? balance.quantity;
+    if (!targetUnitId) {
+      setErrorMessage("Оберіть підрозділ для розподілу залишку.");
+      return;
+    }
+    setErrorMessage("");
+    setSuccessMessage("");
+    setIsSaving(true);
+    try {
+      const result = await reconcileUnassignedBalance({
+        componentId: balance.componentId,
+        unitId: targetUnitId,
+        quantity: targetQty,
+      });
+      if (result.error) throw new Error(result.error);
+      const data = await loadInventory();
+      setInventory(data.stock);
+      setItems(data.items);
+      setUnits(data.units);
+      setSuccessMessage("Залишок розподілено на вибраний підрозділ.");
+    } catch (error) {
+      setErrorMessage(
+        error instanceof Error
+          ? error.message
+          : "Не вдалося розподілити залишок.",
       );
     } finally {
       setIsSaving(false);
@@ -262,7 +347,14 @@ export default function InventoryManager({
                     labelId="inventory-item-label"
                     value={itemId}
                     label="Номенклатура"
-                    onChange={(event) => setItemId(event.target.value)}
+                    onChange={(event) => {
+                      const nextId = event.target.value;
+                      setItemId(nextId);
+                      const nextItem = items.find((item) => item.id === nextId);
+                      if (nextItem?.accountingStatus) {
+                        setAccountingStatus(nextItem.accountingStatus);
+                      }
+                    }}
                   >
                     {items.map((item) => (
                       <MenuItem key={item.id} value={item.id}>
@@ -282,7 +374,6 @@ export default function InventoryManager({
                         | "receive"
                         | "issue";
                       setAction(nextAction);
-                      if (nextAction === "receive") setUnitId("");
                     }}
                   >
                     <MenuItem value="receive">Прийом на склад</MenuItem>
@@ -291,12 +382,12 @@ export default function InventoryManager({
                 </FormControl>
               </Stack>
 
-              {(action === "issue" || action === "receive") && (
-                <FormControl fullWidth>
+              <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
+                <FormControl fullWidth required>
                   <InputLabel id="inventory-unit-label">
                     {action === "issue"
                       ? "Підрозділ-отримувач"
-                      : "Повернення з підрозділу (необов’язково)"}
+                      : "Підрозділ (за ким рахується)"}
                   </InputLabel>
                   <Select
                     labelId="inventory-unit-label"
@@ -304,14 +395,11 @@ export default function InventoryManager({
                     label={
                       action === "issue"
                         ? "Підрозділ-отримувач"
-                        : "Повернення з підрозділу (необов’язково)"
+                        : "Підрозділ (за ким рахується)"
                     }
                     onChange={(event) => setUnitId(event.target.value)}
-                    required={action === "issue"}
+                    required
                   >
-                    {action === "receive" && (
-                      <MenuItem value="">Нове надходження</MenuItem>
-                    )}
                     {units.map((unit) => (
                       <MenuItem key={unit.id} value={unit.id}>
                         {unit.name}
@@ -319,7 +407,48 @@ export default function InventoryManager({
                     ))}
                   </Select>
                 </FormControl>
-              )}
+                {action === "receive" && (
+                  <>
+                    <FormControl fullWidth>
+                      <InputLabel id="receive-mode-label">Тип прийому</InputLabel>
+                      <Select
+                        labelId="receive-mode-label"
+                        value={receiveMode}
+                        label="Тип прийому"
+                        onChange={(event) =>
+                          setReceiveMode(
+                            event.target.value as "new" | "return",
+                          )
+                        }
+                      >
+                        <MenuItem value="new">Нове надходження</MenuItem>
+                        <MenuItem value="return">
+                          Повернення з підрозділу
+                        </MenuItem>
+                      </Select>
+                    </FormControl>
+                    <FormControl fullWidth>
+                      <InputLabel id="accounting-source-label">
+                        Джерело / облік
+                      </InputLabel>
+                      <Select
+                        labelId="accounting-source-label"
+                        value={accountingStatus}
+                        label="Джерело / облік"
+                        onChange={(event) =>
+                          setAccountingStatus(
+                            event.target.value as AccountingStatus,
+                          )
+                        }
+                      >
+                        <MenuItem value="brigade">Бригада</MenuItem>
+                        <MenuItem value="procurement">Закупівля</MenuItem>
+                        <MenuItem value="volunteers">Волонтери</MenuItem>
+                      </Select>
+                    </FormControl>
+                  </>
+                )}
+              </Stack>
 
               {isSerialized ? (
                 <Stack spacing={1}>
@@ -329,6 +458,7 @@ export default function InventoryManager({
                     onChange={(event) => setSerialInput(event.target.value)}
                     multiline
                     minRows={3}
+                    helperText={`Кількість унікальних СН: ${uniqueSerialCount}`}
                     required
                   />
                   <BarcodeScanner onDetected={appendScannedSerial} />
@@ -350,15 +480,17 @@ export default function InventoryManager({
                 disabled={
                   isSaving ||
                   !itemId ||
-                  (action === "issue" && !unitId) ||
-                  (isSerialized && serialInput.trim().length === 0)
+                  !unitId ||
+                  (isSerialized && parsedSerials.length === 0)
                 }
                 sx={{ alignSelf: "flex-start" }}
               >
                 {isSaving
                   ? "Проведення…"
                   : action === "receive"
-                    ? "Прийняти"
+                    ? receiveMode === "return"
+                      ? "Повернути на склад"
+                      : "Прийняти"
                     : "Видати"}
               </Button>
             </Stack>
@@ -382,41 +514,34 @@ export default function InventoryManager({
           </Stack>
 
           <Typography sx={{ mb: 1.5, fontSize: 17, fontWeight: 700 }}>
-            Кількісний залишок
+            Кількісний залишок за підрозділами
           </Typography>
           <TableContainer>
             <Table size="small">
               <TableHead>
                 <TableRow>
                   <TableCell>Комплектуюча</TableCell>
-                  <TableCell>Залишок</TableCell>
+                  <TableCell>Підрозділ</TableCell>
+                  <TableCell>На складі</TableCell>
+                  <TableCell>Видано</TableCell>
                   <TableCell>Статус обліку</TableCell>
                 </TableRow>
               </TableHead>
               <TableBody>
-                {visibleBalances.map((balance) => (
-                  <TableRow key={balance.componentId}>
-                    <TableCell>{balance.componentName}</TableCell>
-                    <TableCell>{balance.quantity}</TableCell>
-                    <TableCell>
-                      {accountingStatusLabels[balance.accountingStatus]}
-                    </TableCell>
-                  </TableRow>
-                ))}
                 {visibleUnitBalances.map((balance) => (
                   <TableRow key={balance.id}>
-                    <TableCell>
-                      {balance.componentName} — {balance.unitName}
-                    </TableCell>
+                    <TableCell>{balance.componentName}</TableCell>
+                    <TableCell>{balance.unitName}</TableCell>
+                    <TableCell>{balance.warehouseQuantity}</TableCell>
                     <TableCell>{balance.quantity}</TableCell>
                     <TableCell>
                       {accountingStatusLabels[balance.accountingStatus]}
                     </TableCell>
                   </TableRow>
                 ))}
-                {visibleBalances.length + visibleUnitBalances.length === 0 && (
+                {visibleUnitBalances.length === 0 && (
                   <TableRow>
-                    <TableCell colSpan={3} align="center">
+                    <TableCell colSpan={5} align="center">
                       Немає кількісного залишку.
                     </TableCell>
                   </TableRow>
@@ -425,6 +550,101 @@ export default function InventoryManager({
             </Table>
           </TableContainer>
         </Paper>
+
+        {visibleBalances.length > 0 && (
+          <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
+            <Typography sx={{ mb: 1, fontSize: 17, fontWeight: 700 }}>
+              Нерозподілені залишки
+            </Typography>
+            <Typography color="text.secondary" sx={{ mb: 2, fontSize: 13 }}>
+              Історичні залишки без закріпленого підрозділу. Розподіліть їх вручну.
+            </Typography>
+            <TableContainer>
+              <Table size="small">
+                <TableHead>
+                  <TableRow>
+                    <TableCell>Комплектуюча</TableCell>
+                    <TableCell>Залишок</TableCell>
+                    <TableCell>Облік</TableCell>
+                    {canManage && <TableCell>Підрозділ</TableCell>}
+                    {canManage && <TableCell>Кількість</TableCell>}
+                    {canManage && <TableCell>Дія</TableCell>}
+                  </TableRow>
+                </TableHead>
+                <TableBody>
+                  {visibleBalances.map((balance) => (
+                    <TableRow key={balance.componentId}>
+                      <TableCell>{balance.componentName}</TableCell>
+                      <TableCell>{balance.quantity}</TableCell>
+                      <TableCell>
+                        {accountingStatusLabels[balance.accountingStatus]}
+                      </TableCell>
+                      {canManage && (
+                        <>
+                          <TableCell sx={{ minWidth: 180 }}>
+                            <Select
+                              size="small"
+                              fullWidth
+                              displayEmpty
+                              value={
+                                reconcileUnitByComponent[balance.componentId] ??
+                                ""
+                              }
+                              onChange={(event) =>
+                                setReconcileUnitByComponent((current) => ({
+                                  ...current,
+                                  [balance.componentId]: event.target.value,
+                                }))
+                              }
+                            >
+                              <MenuItem value="">Оберіть підрозділ</MenuItem>
+                              {units.map((unit) => (
+                                <MenuItem key={unit.id} value={unit.id}>
+                                  {unit.name}
+                                </MenuItem>
+                              ))}
+                            </Select>
+                          </TableCell>
+                          <TableCell sx={{ width: 110 }}>
+                            <TextField
+                              size="small"
+                              type="number"
+                              value={
+                                reconcileQtyByComponent[balance.componentId] ??
+                                balance.quantity
+                              }
+                              onChange={(event) =>
+                                setReconcileQtyByComponent((current) => ({
+                                  ...current,
+                                  [balance.componentId]: Number(
+                                    event.target.value,
+                                  ),
+                                }))
+                              }
+                              slotProps={{
+                                htmlInput: { min: 1, max: balance.quantity },
+                              }}
+                            />
+                          </TableCell>
+                          <TableCell>
+                            <Button
+                              size="small"
+                              variant="outlined"
+                              disabled={isSaving}
+                              onClick={() => void handleReconcile(balance)}
+                            >
+                              Розподілити
+                            </Button>
+                          </TableCell>
+                        </>
+                      )}
+                    </TableRow>
+                  ))}
+                </TableBody>
+              </Table>
+            </TableContainer>
+          </Paper>
+        )}
 
         <TableContainer component={Paper} variant="outlined">
           <Table>
@@ -435,6 +655,7 @@ export default function InventoryManager({
                 <TableCell>Стан</TableCell>
                 <TableCell>Облік</TableCell>
                 <TableCell>Підрозділ / БПЛА</TableCell>
+                <TableCell>Дата надходження</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
@@ -452,18 +673,19 @@ export default function InventoryManager({
                       asset.assignedDroneId ||
                       "—"}
                   </TableCell>
+                  <TableCell>{formatDate(asset.receivedAt)}</TableCell>
                 </TableRow>
               ))}
               {isLoading && (
                 <TableRow>
-                  <TableCell colSpan={5} align="center">
+                  <TableCell colSpan={6} align="center">
                     Завантаження…
                   </TableCell>
                 </TableRow>
               )}
               {!isLoading && visibleAssets.length === 0 && (
                 <TableRow>
-                  <TableCell colSpan={5} align="center">
+                  <TableCell colSpan={6} align="center">
                     Серійного обладнання ще немає.
                   </TableCell>
                 </TableRow>
@@ -471,6 +693,88 @@ export default function InventoryManager({
             </TableBody>
           </Table>
         </TableContainer>
+
+        <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
+          <Typography sx={{ mb: 1.5, fontSize: 17, fontWeight: 700 }}>
+            Статистика встановленого та знятого майна (для актів)
+          </Typography>
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Модель БПЛА</TableCell>
+                  <TableCell>Облік</TableCell>
+                  <TableCell>Встановлено</TableCell>
+                  <TableCell>Знято</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {inventory.qualityStats.map((row) => (
+                  <TableRow key={`${row.modelName}-${row.accountingStatus}`}>
+                    <TableCell>{row.modelName}</TableCell>
+                    <TableCell>
+                      {accountingStatusLabels[row.accountingStatus]}
+                    </TableCell>
+                    <TableCell>{row.installedCount}</TableCell>
+                    <TableCell>{row.removedCount}</TableCell>
+                  </TableRow>
+                ))}
+                {inventory.qualityStats.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={4} align="center">
+                      Подій встановлення або зняття ще немає.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
+
+        <Paper variant="outlined" sx={{ p: { xs: 2, md: 3 } }}>
+          <Typography sx={{ mb: 1.5, fontSize: 17, fontWeight: 700 }}>
+            Останні рухи складу
+          </Typography>
+          <TableContainer>
+            <Table size="small">
+              <TableHead>
+                <TableRow>
+                  <TableCell>Дата</TableCell>
+                  <TableCell>Операція</TableCell>
+                  <TableCell>Номенклатура</TableCell>
+                  <TableCell>Підрозділ</TableCell>
+                  <TableCell>Облік</TableCell>
+                  <TableCell>Кількість</TableCell>
+                  <TableCell>Позивний</TableCell>
+                </TableRow>
+              </TableHead>
+              <TableBody>
+                {inventory.movements.map((movement) => (
+                  <TableRow key={movement.id}>
+                    <TableCell>{formatDate(movement.createdAt)}</TableCell>
+                    <TableCell>
+                      {movementActionLabels[movement.action] ?? movement.action}
+                    </TableCell>
+                    <TableCell>{movement.itemName}</TableCell>
+                    <TableCell>{movement.unitName || "—"}</TableCell>
+                    <TableCell>
+                      {accountingStatusLabels[movement.accountingStatus]}
+                    </TableCell>
+                    <TableCell>{movement.quantity}</TableCell>
+                    <TableCell>{movement.performedByName || "—"}</TableCell>
+                  </TableRow>
+                ))}
+                {inventory.movements.length === 0 && (
+                  <TableRow>
+                    <TableCell colSpan={7} align="center">
+                      Рухів ще немає.
+                    </TableCell>
+                  </TableRow>
+                )}
+              </TableBody>
+            </Table>
+          </TableContainer>
+        </Paper>
       </Stack>
     </Box>
   );

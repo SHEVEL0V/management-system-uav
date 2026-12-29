@@ -53,8 +53,13 @@ function toDictionaryRecord(
     kind: data.kind,
     name: String(data.name ?? ""),
     nomenclatureCode:
-      data.kind === "unit" ? "" : String(data.nomenclatureCode ?? ""),
-    category: data.kind === "unit" ? "" : String(data.category ?? ""),
+      data.kind === "unit" || data.kind === "workType"
+        ? ""
+        : String(data.nomenclatureCode ?? ""),
+    category:
+      data.kind === "unit" || data.kind === "workType"
+        ? ""
+        : String(data.category ?? ""),
     accountingStatus: isAccountingStatus(data.accountingStatus)
       ? normalizeAccountingStatus(data.accountingStatus)
       : null,
@@ -92,7 +97,7 @@ function toDictionaryRecord(
 
 async function authorize(permission: "dictionaries.view" | "dictionaries.manage") {
   const user = await getCurrentUser();
-  if (!user || !hasPermission(user.role, permission)) return null;
+  if (!user || !hasPermission(user, permission)) return null;
   return user;
 }
 
@@ -161,8 +166,12 @@ export async function saveDictionaryRecord(
   const data: Record<string, unknown> = {
     kind: payload.kind,
     name,
-    nomenclatureCode: payload.kind === "unit" ? "" : nomenclatureCode,
-    category: payload.kind === "unit" ? "" : category,
+    nomenclatureCode:
+      payload.kind === "unit" || payload.kind === "workType"
+        ? ""
+        : nomenclatureCode,
+    category:
+      payload.kind === "unit" || payload.kind === "workType" ? "" : category,
     note,
     active: payload.active !== false,
     updatedAt: FieldValue.serverTimestamp(),
@@ -288,6 +297,7 @@ export async function saveDictionaryRecord(
   }
   if (
     payload.kind !== "unit" &&
+    payload.kind !== "workType" &&
     nomenclatureCode &&
     sameKindRecords.docs.some(
       (document) =>

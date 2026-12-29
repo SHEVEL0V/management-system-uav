@@ -1,8 +1,12 @@
-import type { AccessRole } from "@/features/auth/access-control";
+import type { AccessProfile } from "@/features/auth/access-control";
 
-export type SessionUser = {
+export type SessionUser = AccessProfile & {
   uid: string;
   email: string | null;
   displayName: string | null;
-  role: AccessRole;
+  callsign: string | null;
 };
+
+export function getActorLabel(user: SessionUser): string {
+  return user.callsign || user.displayName || user.email || user.uid;
+}
