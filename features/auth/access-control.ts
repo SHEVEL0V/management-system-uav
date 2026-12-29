@@ -20,7 +20,7 @@ export type Permission =
   | "history.view";
 
 export const menuSections = [
-  { id: "drones", label: "БПЛА", permission: "drones.view" },
+  { id: "drones", label: "БпЛА", permission: "drones.view" },
   { id: "dictionaries", label: "Довідники", permission: "dictionaries.view" },
   { id: "inventory", label: "Склад", permission: "inventory.view" },
   { id: "repairs", label: "Ремонти", permission: "repairs.view" },

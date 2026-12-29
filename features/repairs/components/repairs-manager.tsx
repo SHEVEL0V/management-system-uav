@@ -40,6 +40,12 @@ import type {
 
 type EventKind = MaintenanceEvent["eventType"];
 
+const stateLabels: Record<InventoryAsset["state"], string> = {
+  stock: "На складі",
+  issued: "Видано",
+  installed: "Встановлено",
+};
+
 const eventLabels: Record<EventKind, string> = {
   work: "Робота",
   install: "Встановлення комплектуючої",
@@ -64,6 +70,9 @@ export default function RepairsManager({
     InstalledComponent[]
   >([]);
   const [droneId, setDroneId] = useState(initialDroneId);
+  const [droneSearchQuery, setDroneSearchQuery] = useState("");
+  const [droneSearchError, setDroneSearchError] = useState("");
+  const [repairQueue, setRepairQueue] = useState<InventoryAsset[]>([]);
   const [droneSerialInput, setDroneSerialInput] = useState("");
   const [eventType, setEventType] = useState<EventKind>("work");
   const [componentId, setComponentId] = useState("");
@@ -126,9 +135,17 @@ export default function RepairsManager({
         setEvents(result.events);
         setInstalledComponents(result.installedComponents);
         const initialDrone = assets.find(
-          (asset) => asset.id === initialDroneId,
+          (asset) =>
+            asset.id === initialDroneId &&
+            asset.kind === "uav" &&
+            asset.state === "stock",
         );
-        if (initialDrone) setDroneSerialInput(initialDrone.serialNumber);
+        if (initialDrone) {
+          setDroneSerialInput(initialDrone.serialNumber);
+          setRepairQueue((current) =>
+            current.length === 0 ? [initialDrone] : current,
+          );
+        }
         if (!assets.some((asset) => asset.id === initialDroneId)) {
           setDroneId(assets.find((asset) => asset.kind === "uav")?.id ?? "");
         }
@@ -168,29 +185,62 @@ export default function RepairsManager({
     setFirmwareVersion("");
   }
 
-  function useScannedDrone(serial: string) {
-    const normalized = serial.trim();
-    if (!normalized) return;
-    setDroneSerialInput((current) => {
-      const lines = current
-        .split(/\r?\n/)
-        .map((value) => value.trim())
-        .filter(Boolean);
-      if (lines.includes(normalized)) return current;
-      return lines.length ? `${lines.join("\n")}\n${normalized}` : normalized;
-    });
+  function addDroneToRepairQueue(codeOverride?: string) {
+    const query = (codeOverride ?? droneSearchQuery).trim();
+    if (!query) return;
+    if (codeOverride !== undefined) setDroneSearchQuery("");
+    setDroneSearchError("");
+    const normalized = query.toLocaleLowerCase("uk");
     const asset = allAssets.find(
       (item) =>
         item.kind === "uav" &&
-        item.serialNumber.trim().toLocaleLowerCase("uk") ===
-          normalized.toLocaleLowerCase("uk"),
+        item.serialNumber.trim().toLocaleLowerCase("uk") === normalized,
     );
     if (!asset) {
-      setErrorMessage(`БПЛА зі серійним номером «${normalized}» не знайдено.`);
+      setDroneSearchError(
+        `БпЛА з серійним номером «${query}» відсутній у прийнятому майні на складі.`,
+      );
       return;
     }
+    if (asset.state !== "stock") {
+      setDroneSearchError(
+        `БпЛА «${asset.itemName}» (${asset.serialNumber}) зараз не на складі (${stateLabels[asset.state]}).`,
+      );
+      return;
+    }
+    if (repairQueue.some((item) => item.id === asset.id)) {
+      setDroneSearchError(
+        `БпЛА «${asset.itemName} — ${asset.serialNumber}» уже додано до списку ремонту.`,
+      );
+      setDroneSearchQuery("");
+      return;
+    }
+    setRepairQueue((current) => {
+      const next = [...current, asset];
+      setDroneSerialInput(next.map((item) => item.serialNumber).join("\n"));
+      return next;
+    });
     setDroneId(asset.id);
+    setDroneSearchQuery("");
     setErrorMessage("");
+  }
+
+  function removeDroneFromRepairQueue(assetId: string) {
+    setRepairQueue((current) => {
+      const next = current.filter((item) => item.id !== assetId);
+      setDroneSerialInput(next.map((item) => item.serialNumber).join("\n"));
+      if (droneId === assetId) {
+        setDroneId(next[0]?.id ?? "");
+      }
+      return next;
+    });
+  }
+
+  function clearRepairQueue() {
+    setRepairQueue([]);
+    setDroneSerialInput("");
+    setDroneSearchError("");
+    setDroneId("");
   }
 
   async function reloadHistory() {
@@ -216,7 +266,7 @@ export default function RepairsManager({
       setErrorMessage(
         eventType === "install"
           ? `Обладнання «${serial}» відсутнє на складі майстерні або належить іншій номенклатурі.`
-          : `Обладнання «${serial}» не встановлене на вибраному БПЛА.`,
+          : `Обладнання «${serial}» не встановлене на вибраному БпЛА.`,
       );
       setComponentAssetId("");
       return;
@@ -430,8 +480,8 @@ export default function RepairsManager({
         width: "100%",
         maxWidth: 1600,
         mx: "auto",
-        px: { xs: 2.5, md: 4, xl: 5 },
-        py: { xs: 3, md: 4.5 },
+        px: { xs: 1.5, sm: 2.5, md: 4, xl: 5 },
+        py: { xs: 2, md: 4.5 },
       }}
     >
       <Typography
@@ -440,7 +490,7 @@ export default function RepairsManager({
       >
         ТЕХНІЧНЕ ОБСЛУГОВУВАННЯ
       </Typography>
-      <Typography component="h1" sx={{ fontSize: 34, fontWeight: 750 }}>
+      <Typography component="h1" sx={{ fontSize: { xs: 26, sm: 34 }, fontWeight: 750 }}>
         Ремонти та історія робіт
       </Typography>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
@@ -458,50 +508,134 @@ export default function RepairsManager({
             {successMessage}
           </Alert>
         )}
-        <Stack spacing={1}>
-          <TextField
-            label="Серійний номер БПЛА"
-            value={droneSerialInput}
-            onChange={(event) => {
-              setDroneSerialInput(event.target.value);
-              const serials = event.target.value
-                .split(/\r?\n/)
-                .map((serial) => serial.trim())
-                .filter(Boolean);
-              if (serials.length === 1) {
-                const asset = drones.find(
-                  (drone) =>
-                    drone.serialNumber.trim().toLocaleLowerCase("uk") ===
-                    serials[0].toLocaleLowerCase("uk"),
-                );
-                if (asset) {
-                  setDroneId(asset.id);
-                  setErrorMessage("");
-                }
-              }
-            }}
-            multiline
-            minRows={1}
-            helperText="Один номер або кілька номерів — по одному в рядку"
-            required
-          />
-          <BarcodeScanner onDetected={useScannedDrone} />
-          {droneSerialInput
-            .split(/\r?\n/)
-            .filter((serial) => serial.trim()).length > 1 && (
-            <Typography color="text.secondary" sx={{ fontSize: 12 }}>
-              Кількість БПЛА у ремонті:{" "}
-              {
-                new Set(
-                  droneSerialInput
-                    .split(/\r?\n/)
-                    .map((serial) => serial.trim())
-                    .filter(Boolean),
-                ).size
-              }
+        <Paper variant="outlined" sx={{ p: { xs: 1.5, sm: 2.5 }, bgcolor: "action.hover" }}>
+          <Stack spacing={1.5}>
+            <Typography sx={{ fontSize: 14, fontWeight: 700 }}>
+              Пошук у прийнятому майні (штрихкод / СН БпЛА)
             </Typography>
-          )}
-        </Stack>
+            <Stack
+              direction={{ xs: "column", md: "row" }}
+              spacing={1.5}
+              sx={{ alignItems: { md: "center" } }}
+            >
+              <TextField
+                size="small"
+                fullWidth
+                label="Серійний номер БпЛА"
+                value={droneSearchQuery}
+                onChange={(event) => {
+                  setDroneSearchQuery(event.target.value);
+                  setDroneSearchError("");
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "Enter") {
+                    event.preventDefault();
+                    addDroneToRepairQueue();
+                  }
+                }}
+              />
+              <Button
+                type="button"
+                variant="contained"
+                disabled={!droneSearchQuery.trim()}
+                onClick={() => addDroneToRepairQueue()}
+              >
+                Додати
+              </Button>
+              <BarcodeScanner
+                onDetected={(value) => addDroneToRepairQueue(value)}
+              />
+            </Stack>
+
+            {droneSearchError && (
+              <Alert
+                severity="warning"
+                onClose={() => setDroneSearchError("")}
+              >
+                {droneSearchError}
+              </Alert>
+            )}
+
+            {repairQueue.length > 0 && (
+              <Stack spacing={1}>
+                <Typography sx={{ fontSize: 13, fontWeight: 700 }}>
+                  У ремонті ({repairQueue.length}):
+                </Typography>
+                {repairQueue.map((asset) => (
+                  <Stack
+                    key={asset.id}
+                    direction={{ xs: "column", md: "row" }}
+                    spacing={1.5}
+                    sx={{
+                      alignItems: { md: "center" },
+                      justifyContent: "space-between",
+                      px: 1.5,
+                      py: 1,
+                      border: 1,
+                      borderColor:
+                        droneId === asset.id ? "primary.main" : "divider",
+                      borderRadius: 1,
+                      bgcolor: "background.paper",
+                      cursor: "pointer",
+                    }}
+                    onClick={() => setDroneId(asset.id)}
+                  >
+                    <Box sx={{ minWidth: 0, flex: 1 }}>
+                      <Typography variant="body2" sx={{ fontWeight: 700 }}>
+                        {asset.itemName} — {asset.serialNumber}
+                      </Typography>
+                      <Typography
+                        variant="caption"
+                        color="text.secondary"
+                        sx={{ display: "block" }}
+                      >
+                        Тип майна: БпЛА · Стан: {stateLabels[asset.state]} ·
+                        Облік: {accountingStatusLabels[asset.accountingStatus]}
+                      </Typography>
+                    </Box>
+                    <Stack
+                      direction="row"
+                      spacing={1}
+                      sx={{ alignItems: "center", flexShrink: 0 }}
+                      onClick={(event) => event.stopPropagation()}
+                    >
+                      <TextField
+                        size="small"
+                        label="Підрозділ"
+                        value={
+                          asset.assignedUnitName || asset.assignedUnitId || "—"
+                        }
+                        slotProps={{ input: { readOnly: true } }}
+                        sx={{ minWidth: { xs: 160, sm: 220 } }}
+                      />
+                      <Button
+                        type="button"
+                        size="small"
+                        color="error"
+                        disabled={isSaving}
+                        onClick={() => removeDroneFromRepairQueue(asset.id)}
+                      >
+                        Прибрати
+                      </Button>
+                    </Stack>
+                  </Stack>
+                ))}
+                {repairQueue.length > 1 && (
+                  <Box>
+                    <Button
+                      type="button"
+                      color="error"
+                      disabled={isSaving}
+                      onClick={clearRepairQueue}
+                    >
+                      Очистити
+                    </Button>
+                  </Box>
+                )}
+              </Stack>
+            )}
+          </Stack>
+        </Paper>
 
         {canManage && (
           <Paper
@@ -671,7 +805,7 @@ export default function RepairsManager({
                       />
                       {eventType === "remove" && (
                         <Typography color="text.secondary" sx={{ fontSize: 12 }}>
-                          Встановлено на БПЛА:{" "}
+                          Встановлено на БпЛА:{" "}
                           {installedComponents.find(
                             (item) => item.componentId === componentId,
                           )?.quantity ?? 0}
@@ -838,7 +972,7 @@ export default function RepairsManager({
                           </Typography>
                           {(serials || note) && (
                             <Typography variant="caption" color="text.secondary">
-                              {[serials ? `БПЛА: ${serials}` : null, note]
+                              {[serials ? `БпЛА: ${serials}` : null, note]
                                 .filter(Boolean)
                                 .join(" · ")}
                             </Typography>
@@ -918,12 +1052,16 @@ export default function RepairsManager({
         <Typography sx={{ fontSize: 18, fontWeight: 700 }}>
           Історія обслуговування
         </Typography>
-        <TableContainer component={Paper} variant="outlined">
-          <Table>
+        <TableContainer
+          component={Paper}
+          variant="outlined"
+          sx={{ maxHeight: "65vh" }}
+        >
+          <Table stickyHeader>
             <TableHead>
               <TableRow>
                 <TableCell>Дата</TableCell>
-                <TableCell>БПЛА</TableCell>
+                <TableCell>БпЛА</TableCell>
                 <TableCell>Подія</TableCell>
                 <TableCell>Деталі</TableCell>
                 <TableCell>Виконавець (позивний)</TableCell>

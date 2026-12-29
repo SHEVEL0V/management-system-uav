@@ -146,7 +146,7 @@ export default function HistoryManager() {
       >
         АУДИТ ТА ЖУРНАЛ
       </Typography>
-      <Typography component="h1" sx={{ fontSize: 34, fontWeight: 750 }}>
+      <Typography component="h1" sx={{ fontSize: { xs: 26, sm: 34 }, fontWeight: 750 }}>
         Історія операцій
       </Typography>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
@@ -250,8 +250,12 @@ export default function HistoryManager() {
         </Stack>
       </Paper>
 
-      <TableContainer component={Paper} variant="outlined">
-        <Table size="small">
+      <TableContainer
+        component={Paper}
+        variant="outlined"
+        sx={{ maxHeight: "65vh" }}
+      >
+        <Table size="small" stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>Дата</TableCell>

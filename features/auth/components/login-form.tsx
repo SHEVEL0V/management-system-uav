@@ -318,7 +318,7 @@ export default function LoginForm() {
                 >
                   {resetMode
                     ? "Вкажіть адресу — ми надішлемо посилання для скидання пароля."
-                    : "Увійдіть до обліку й технічного обслуговування БПЛА."}
+                    : "Увійдіть до обліку й технічного обслуговування БпЛА."}
                 </Typography>
                 </Box>
 
@@ -523,7 +523,7 @@ export default function LoginForm() {
           align="center"
           sx={{ py: 2.5, fontSize: 12 }}
         >
-          AEROSYS · Система обліку БПЛА
+          AEROSYS · Система обліку БпЛА
         </Typography>
       </Container>
     </Box>

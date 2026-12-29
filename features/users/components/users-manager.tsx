@@ -297,7 +297,7 @@ export default function UsersManager({
         Користувачі
       </Typography>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 3, fontSize: 14 }}>
-        Адміністратор керує правами; оператор редагує БПЛА,
+        Адміністратор керує правами; оператор редагує БпЛА,
         ремонти та заявки; переглядач має лише читання цих розділів. Акаунти без
         ролі не мають доступу до dashboard. Доступ до розділів можна обмежити
         окремо для інших користувачів у межах їхніх ролей.
@@ -315,8 +315,12 @@ export default function UsersManager({
           </Alert>
         )}
 
-        <TableContainer component={Paper} variant="outlined">
-          <Table>
+        <TableContainer
+          component={Paper}
+          variant="outlined"
+          sx={{ maxHeight: "65vh" }}
+        >
+          <Table stickyHeader>
             <TableHead>
               <TableRow>
                 <TableCell>Користувач</TableCell>

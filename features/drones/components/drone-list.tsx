@@ -53,7 +53,7 @@ export default function DroneList({ canViewRepairs }: { canViewRepairs: boolean 
       .catch((error: unknown) => {
         if (active) {
           setErrorMessage(
-            error instanceof Error ? error.message : "Не вдалося завантажити БПЛА.",
+            error instanceof Error ? error.message : "Не вдалося завантажити БпЛА.",
           );
         }
       })
@@ -133,8 +133,8 @@ export default function DroneList({ canViewRepairs }: { canViewRepairs: boolean 
       >
         ПАРК БЕЗПІЛОТНИКІВ
       </Typography>
-      <Typography component="h1" sx={{ fontSize: 34, fontWeight: 750 }}>
-        БПЛА
+      <Typography component="h1" sx={{ fontSize: { xs: 26, sm: 34 }, fontWeight: 750 }}>
+        БпЛА
       </Typography>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
         Серійні номери, статус обліку, стек і поточне місце зберігання.
@@ -223,8 +223,12 @@ export default function DroneList({ canViewRepairs }: { canViewRepairs: boolean 
         </Stack>
       </Paper>
 
-      <TableContainer component={Paper} variant="outlined" sx={{ mt: 2 }}>
-        <Table>
+      <TableContainer
+        component={Paper}
+        variant="outlined"
+        sx={{ mt: 2, maxHeight: "65vh" }}
+      >
+        <Table stickyHeader>
           <TableHead>
             <TableRow>
               <TableCell>Модель</TableCell>
@@ -269,8 +273,8 @@ export default function DroneList({ canViewRepairs }: { canViewRepairs: boolean 
               <TableRow>
                 <TableCell colSpan={canViewRepairs ? 6 : 5} align="center">
                   {hasFilters
-                    ? "За вибраними фільтрами БПЛА не знайдено."
-                    : "БПЛА ще не зареєстровані."}
+                    ? "За вибраними фільтрами БпЛА не знайдено."
+                    : "БпЛА ще не зареєстровані."}
                 </TableCell>
               </TableRow>
             )}

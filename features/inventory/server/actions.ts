@@ -288,7 +288,17 @@ export async function recordInventoryMovement(
   const accountingStatus: AccountingStatus =
     requestedStatus ??
     normalizeAccountingStatus(item.accountingStatus) ??
-    "brigade";
+    "volunteers";
+  if (
+    action === "receive" &&
+    receiveMode === "new" &&
+    accountingStatus === "brigade"
+  ) {
+    return {
+      error:
+        "Майно з типом обліку «Бригада» приймається через пошук у базі бригади. Для позицій зі словника оберіть «Волонтери» або «Закупівля».",
+    };
+  }
   const isSerialized = kind === "uav" || item.trackingMode === "serialized";
   const performedByName = getActorLabel(user);
 
@@ -516,6 +526,118 @@ export async function recordInventoryMovement(
       });
     });
     return { quantity };
+  } catch (error) {
+    if (error instanceof InventoryError) return { error: error.message };
+    throw error;
+  }
+}
+
+export async function issueAssetsBySerials(
+  payload: unknown,
+): Promise<{ quantity?: number; error?: string }> {
+  const user = await getCurrentUser();
+  if (!user || !hasPermission(user, "inventory.manage")) {
+    return { error: "Access denied." };
+  }
+  if (!isRecord(payload) || !Array.isArray(payload.serialNumbers)) {
+    return { error: "Вкажіть серійні номери для видачі." };
+  }
+
+  const serialNumbers = Array.from(
+    new Set(
+      payload.serialNumbers
+        .filter((s): s is string => typeof s === "string")
+        .map((s) => s.trim())
+        .filter(Boolean),
+    ),
+  );
+  if (
+    serialNumbers.length === 0 ||
+    serialNumbers.length > 100 ||
+    serialNumbers.some((s) => s.length > 128)
+  ) {
+    return { error: "Вкажіть від 1 до 100 коректних серійних номерів." };
+  }
+
+  const firestore = getAdminFirestore();
+  const stockSnapshot = await firestore
+    .collection("inventoryAssets")
+    .where("state", "==", "stock")
+    .get();
+
+  const bySerial = new Map<
+    string,
+    { id: string; data: FirebaseFirestore.DocumentData }
+  >();
+  for (const doc of stockSnapshot.docs) {
+    const data = doc.data();
+    const sn = String(data.serialNumber ?? "")
+      .trim()
+      .toLocaleLowerCase("uk");
+    if (sn && !bySerial.has(sn)) {
+      bySerial.set(sn, { id: doc.id, data });
+    }
+  }
+
+  const missing = serialNumbers.filter(
+    (s) => !bySerial.has(s.toLocaleLowerCase("uk")),
+  );
+  if (missing.length > 0) {
+    return {
+      error: `Не знайдено на складі майстерні: ${missing.join(", ")}.`,
+    };
+  }
+
+  const performedByName = getActorLabel(user);
+  const refs = serialNumbers.map((s) =>
+    firestore
+      .collection("inventoryAssets")
+      .doc(bySerial.get(s.toLocaleLowerCase("uk"))!.id),
+  );
+
+  try {
+    await firestore.runTransaction(async (transaction) => {
+      const snapshots = await Promise.all(
+        refs.map((ref) => transaction.get(ref)),
+      );
+      for (let i = 0; i < snapshots.length; i++) {
+        const snap = snapshots[i];
+        if (!snap.exists || snap.data()?.state !== "stock") {
+          throw new InventoryError(
+            `Серійний номер «${serialNumbers[i]}» уже відсутній на складі.`,
+          );
+        }
+      }
+      snapshots.forEach((snap, i) => {
+        const data = snap.data()!;
+        transaction.update(refs[i], {
+          state: "issued" satisfies InventoryState,
+          updatedAt: FieldValue.serverTimestamp(),
+        });
+        transaction.create(firestore.collection("stockMovements").doc(), {
+          action: "issue",
+          kind: data.kind === "uav" ? "uav" : "component",
+          itemId: String(data.itemId ?? ""),
+          itemName: String(data.itemName ?? ""),
+          unitId:
+            typeof data.assignedUnitId === "string"
+              ? data.assignedUnitId
+              : null,
+          unitName:
+            typeof data.assignedUnitName === "string"
+              ? data.assignedUnitName
+              : null,
+          accountingStatus:
+            normalizeAccountingStatus(data.accountingStatus) ?? "brigade",
+          quantity: 1,
+          serialNumbers: [String(data.serialNumber ?? serialNumbers[i])],
+          performedBy: user.uid,
+          performedByName,
+          createdAt: FieldValue.serverTimestamp(),
+        });
+      });
+    });
+    return { quantity: serialNumbers.length };
   } catch (error) {
     if (error instanceof InventoryError) return { error: error.message };
     throw error;

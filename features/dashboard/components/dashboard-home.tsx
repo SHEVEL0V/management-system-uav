@@ -11,7 +11,7 @@ import { requirePermission } from "@/features/auth/server/session";
 
 const metrics = [
   {
-    label: "БПЛА у системі",
+    label: "БпЛА у системі",
     value: "—",
     hint: "Облік ще не заповнено",
     icon: FlightOutlined,
@@ -83,7 +83,7 @@ export default async function DashboardPage() {
             Операційний огляд
           </Typography>
           <Typography color="text.secondary" sx={{ mt: 1, fontSize: 14 }}>
-            Стан БПЛА, технічне обслуговування та робочі заявки.
+            Стан БпЛА, технічне обслуговування та робочі заявки.
           </Typography>
         </Box>
         <Chip
@@ -157,7 +157,7 @@ export default async function DashboardPage() {
               lineHeight: 1.25,
             }}
           >
-            Уся готовність БПЛА — в одному робочому просторі.
+            Уся готовність БпЛА — в одному робочому просторі.
           </Typography>
           <Typography
             color="text.secondary"
@@ -223,7 +223,7 @@ export default async function DashboardPage() {
                   </Box>
                   <Typography
                     sx={{
-                      fontSize: 34,
+                      fontSize: { xs: 28, sm: 34 },
                       fontWeight: 750,
                       letterSpacing: "-0.04em",
                       lineHeight: 1,
@@ -305,7 +305,7 @@ export default async function DashboardPage() {
                   startIcon={<AddOutlined />}
                   sx={{ justifyContent: "flex-start", minHeight: 48, mb: 1 }}
                 >
-                  Перейти до реєстру БПЛА
+                  Перейти до реєстру БпЛА
                 </Button>
               )}
               {hasPermission(user, "repairs.view") && (

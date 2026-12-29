@@ -81,6 +81,40 @@ export default function AppProviders({
             'Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", sans-serif',
           button: { fontWeight: 650, textTransform: "none" },
         },
+        components: {
+          MuiTableContainer: {
+            styleOverrides: {
+              root: {
+                maxWidth: "100%",
+                overflowX: "auto",
+                WebkitOverflowScrolling: "touch",
+              },
+            },
+          },
+          MuiTableCell: {
+            styleOverrides: {
+              root: ({ theme }) => ({
+                [theme.breakpoints.down("sm")]: {
+                  paddingLeft: theme.spacing(1.25),
+                  paddingRight: theme.spacing(1.25),
+                  paddingTop: theme.spacing(1),
+                  paddingBottom: theme.spacing(1),
+                  fontSize: "0.8125rem",
+                },
+              }),
+              head: {
+                whiteSpace: "nowrap",
+              },
+            },
+          },
+          MuiTabs: {
+            styleOverrides: {
+              root: {
+                maxWidth: "100%",
+              },
+            },
+          },
+        },
       }),
     [mode],
   );

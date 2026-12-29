@@ -25,8 +25,7 @@ export function toDictionaryRecord(
     id,
     kind: kind as DictionaryKind,
     name: String(data.name ?? ""),
-    nomenclatureCode:
-      simpleKind || kind === "stack" ? "" : String(data.nomenclatureCode ?? ""),
+    nomenclatureCode: "",
     category: simpleKind ? "" : String(data.category ?? ""),
     accountingStatus: normalizeAccountingStatus(data.accountingStatus),
     trackingMode:

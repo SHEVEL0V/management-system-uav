@@ -66,29 +66,16 @@ export async function saveDictionaryRecord(
   }
 
   const name = text(payload.name, 120);
-  const nomenclatureCode = text(payload.nomenclatureCode ?? "", 64, true);
   const category = text(payload.category ?? "", 80, true);
   const note = typeof payload.note === "string" ? payload.note.trim() : "";
-  if (
-    !name ||
-    nomenclatureCode === null ||
-    category === null ||
-    note.length > 1000
-  ) {
+  if (!name || category === null || note.length > 1000) {
     return { error: "Check the dictionary fields." };
   }
 
   const data: Record<string, unknown> = {
     kind: payload.kind,
     name,
-    nomenclatureCode:
-      payload.kind === "unit" ||
-      payload.kind === "workType" ||
-      payload.kind === "category" ||
-      payload.kind === "firmwareVersion" ||
-      payload.kind === "stack"
-        ? ""
-        : nomenclatureCode,
+    nomenclatureCode: "",
     category:
       payload.kind === "unit" ||
       payload.kind === "workType" ||
@@ -101,6 +88,18 @@ export async function saveDictionaryRecord(
     updatedAt: FieldValue.serverTimestamp(),
     updatedBy: user.uid,
   };
+
+  if (payload.kind === "component" || payload.kind === "uavModel") {
+    if (
+      payload.accountingStatus !== "volunteers" &&
+      payload.accountingStatus !== "procurement"
+    ) {
+      return {
+        error: "Для обладнання зі словника оберіть облік «Волонтери» або «Закупівля».",
+      };
+    }
+    data.accountingStatus = payload.accountingStatus;
+  }
 
   if (payload.kind === "component") {
     if (!isTrackingMode(payload.trackingMode)) {
@@ -208,24 +207,6 @@ export async function saveDictionaryRecord(
   );
   if (duplicateName) {
     return { error: "Запис із такою назвою вже існує в цьому довіднику." };
-  }
-  if (
-    payload.kind !== "unit" &&
-    payload.kind !== "workType" &&
-    payload.kind !== "category" &&
-    payload.kind !== "firmwareVersion" &&
-    payload.kind !== "stack" &&
-    nomenclatureCode &&
-    sameKindRecords.docs.some(
-      (document) =>
-        document.id !== idForDuplicateCheck &&
-        String(document.data().nomenclatureCode ?? "").trim() ===
-          nomenclatureCode,
-    )
-  ) {
-    return {
-      error: "Запис із таким номенклатурним кодом уже існує в цьому довіднику.",
-    };
   }
 
   const id = text(payload.id, 128);

@@ -248,11 +248,11 @@ export default function RequestsManager({
       >
         ПЛАНУВАННЯ ПІДРОЗДІЛІВ
       </Typography>
-      <Typography component="h1" sx={{ fontSize: 34, fontWeight: 750 }}>
+      <Typography component="h1" sx={{ fontSize: { xs: 26, sm: 34 }, fontWeight: 750 }}>
         Заявки на переобладнання
       </Typography>
       <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
-        Плануйте переобладнання БПЛА за підрозділом, стеком і датою.
+        Плануйте переобладнання БпЛА за підрозділом, стеком і датою.
       </Typography>
 
       <Stack spacing={2.5}>
@@ -301,11 +301,11 @@ export default function RequestsManager({
                   </Select>
                 </FormControl>
                 <FormControl fullWidth required>
-                  <InputLabel id="request-model-label">Модель БПЛА</InputLabel>
+                  <InputLabel id="request-model-label">Модель БпЛА</InputLabel>
                   <Select
                     labelId="request-model-label"
                     value={modelId}
-                    label="Модель БПЛА"
+                    label="Модель БпЛА"
                     onChange={(event: SelectChangeEvent) => {
                       setModelId(event.target.value);
                       setStackId("");
@@ -355,7 +355,7 @@ export default function RequestsManager({
                   required
                 />
                 <TextField
-                  label="Серійний номер БПЛА (необов’язково)"
+                  label="Серійний номер БпЛА (необов’язково)"
                   value={droneSerial}
                   onChange={(event) => setDroneSerial(event.target.value)}
                   slotProps={{ htmlInput: { maxLength: 128 } }}
@@ -493,7 +493,7 @@ export default function RequestsManager({
                     <Typography color="text.secondary" sx={{ mt: 0.5, fontSize: 13 }}>
                       {request.modelName}
                       {request.stackName ? ` · ${request.stackName}` : ""}
-                      {request.droneSerial ? ` · БПЛА ${request.droneSerial}` : ""}
+                      {request.droneSerial ? ` · БпЛА ${request.droneSerial}` : ""}
                     </Typography>
                     {request.note && (
                       <Typography sx={{ mt: 0.75, fontSize: 13 }}>

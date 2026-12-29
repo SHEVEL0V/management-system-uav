@@ -97,7 +97,7 @@ export async function getOperationsHistory(): Promise<
         id: `repair-${document.id}`,
         source: "repair",
         action: String(data.workType ?? data.eventType ?? "Ремонт"),
-        title: String(data.droneSerial ?? data.componentName ?? "БПЛА"),
+        title: String(data.droneSerial ?? data.componentName ?? "БпЛА"),
         serialNumbers: serials,
         unitName: null,
         accountingStatus: normalizeAccountingStatus(data.accountingStatus),

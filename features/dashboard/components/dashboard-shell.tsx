@@ -47,7 +47,7 @@ const navigation = [
     permission: "dashboard.view",
   },
   {
-    label: "БПЛА",
+    label: "БпЛА",
     href: "/dashboard/drones",
     icon: FlightOutlined,
     permission: "drones.view",
@@ -355,6 +355,8 @@ export default function DashboardShell({
         component="main"
         sx={{
           minHeight: "100svh",
+          minWidth: 0,
+          overflowX: "clip",
           ml: { md: `${drawerWidth}px` },
         }}
       >
@@ -370,8 +372,8 @@ export default function DashboardShell({
         >
           <Toolbar
             sx={{
-              minHeight: { xs: 64, md: 72 },
-              px: { xs: 2.5, md: 4 },
+              minHeight: { xs: 56, md: 72 },
+              px: { xs: 1.5, sm: 2.5, md: 4 },
               justifyContent: "space-between",
             }}
           >

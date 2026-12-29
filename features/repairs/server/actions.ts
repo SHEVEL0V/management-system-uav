@@ -274,7 +274,7 @@ export async function recordMaintenanceEvent(
         .filter(Boolean)
     : [];
   if (droneSerials.length > 100 || new Set(droneSerials).size !== droneSerials.length) {
-    return { error: "Вкажіть до 100 унікальних серійних номерів БПЛА." };
+    return { error: "Вкажіть до 100 унікальних серійних номерів БпЛА." };
   }
   const requestId = payload.requestId ? text(payload.requestId, 128) : null;
 
@@ -297,7 +297,7 @@ export async function recordMaintenanceEvent(
     const missingSerial = droneSerials.find((serial) => !uavBySerial!.has(serial));
     if (missingSerial) {
       return {
-        error: `БПЛА зі серійним номером «${missingSerial}» відсутній на складі.`,
+        error: `БпЛА зі серійним номером «${missingSerial}» відсутній на складі.`,
       };
     }
     const notInStockSerial = droneSerials.find(
@@ -305,7 +305,7 @@ export async function recordMaintenanceEvent(
     );
     if (notInStockSerial) {
       return {
-        error: `БПЛА зі серійним номером «${notInStockSerial}» зараз не на складі (можливо, виданий підрозділу). Ремонт неможливий.`,
+        error: `БпЛА зі серійним номером «${notInStockSerial}» зараз не на складі (можливо, виданий підрозділу). Ремонт неможливий.`,
       };
     }
     if (
@@ -313,7 +313,7 @@ export async function recordMaintenanceEvent(
       (payload.eventType === "install" || payload.eventType === "remove")
     ) {
       return {
-        error: "Встановлення або зняття комплектуючої проводьте для одного БПЛА.",
+        error: "Встановлення або зняття комплектуючої проводьте для одного БпЛА.",
       };
     }
     droneId = uavBySerial.get(droneSerials[0])!.id;
@@ -326,11 +326,11 @@ export async function recordMaintenanceEvent(
     droneSnapshot.data()?.kind !== "uav" ||
     droneSnapshot.data()?.state === "retired"
   ) {
-    return { error: "БПЛА не знайдено на складі." };
+    return { error: "БпЛА не знайдено на складі." };
   }
   if (droneSnapshot.data()?.state !== "stock") {
     return {
-      error: `БПЛА зі серійним номером «${String(droneSnapshot.data()?.serialNumber ?? droneId)}» зараз не на складі. Ремонт неможливий.`,
+      error: `БпЛА зі серійним номером «${String(droneSnapshot.data()?.serialNumber ?? droneId)}» зараз не на складі. Ремонт неможливий.`,
     };
   }
 
@@ -655,7 +655,7 @@ export async function recordMaintenanceEvent(
         typeof drone.assignedUnitId === "string" ? drone.assignedUnitId : null;
       if (!droneUnitId) {
         return {
-          error: "Для роботи з кількісними комплектуючими БПЛА має бути закріплений за підрозділом.",
+          error: "Для роботи з кількісними комплектуючими БпЛА має бути закріплений за підрозділом.",
         };
       }
       const requestedStatus =

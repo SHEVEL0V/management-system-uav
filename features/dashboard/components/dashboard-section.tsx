@@ -6,7 +6,7 @@ import { requirePermission } from "@/features/auth/server/session";
 const sections: Partial<
   Record<string, { title: string; permission: Permission }>
 > = {
-  drones: { title: "БПЛА", permission: "drones.view" },
+  drones: { title: "БпЛА", permission: "drones.view" },
   repairs: { title: "Ремонти", permission: "repairs.view" },
   requests: { title: "Заявки", permission: "requests.view" },
   settings: { title: "Налаштування", permission: "settings.manage" },
