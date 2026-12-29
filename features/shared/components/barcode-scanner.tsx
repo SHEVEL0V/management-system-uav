@@ -12,6 +12,22 @@ import {
   Stack,
 } from "@mui/material";
 
+let readerConfigured = false;
+
+async function loadBarcodeReader() {
+  const reader = await import("zxing-wasm/reader");
+  if (!readerConfigured) {
+    readerConfigured = true;
+    reader.prepareZXingModule({
+      overrides: {
+        locateFile: (path, prefix) =>
+          path.endsWith(".wasm") ? `/zxing/${path}` : prefix + path,
+      },
+    });
+  }
+  return reader;
+}
+
 export default function BarcodeScanner({
   onDetected,
 }: {
@@ -19,22 +35,30 @@ export default function BarcodeScanner({
 }) {
   const [open, setOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [videoMounted, setVideoMounted] = useState(false);
+  const videoRef = useRef<HTMLVideoElement | null>(null);
   const onDetectedRef = useRef(onDetected);
   const fileInputRef = useRef<HTMLInputElement>(null);
-  const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const animationFrameRef = useRef<number | null>(null);
   const scanInProgressRef = useRef(false);
+
+  const handleVideoRef = (node: HTMLVideoElement | null) => {
+    videoRef.current = node;
+    setVideoMounted(node !== null);
+  };
 
   useEffect(() => {
     onDetectedRef.current = onDetected;
   }, [onDetected]);
 
   useEffect(() => {
-    if (!open) return;
+    if (!open || !videoMounted) return;
+    const video = videoRef.current;
+    if (!video) return;
 
     let cancelled = false;
-    const videoElement = videoRef.current;
+    let decoderErrorShown = false;
 
     async function startScanner() {
       if (
@@ -55,50 +79,82 @@ export default function BarcodeScanner({
       }
 
       try {
-        const { readBarcodes } = await import("zxing-wasm/reader");
-        if (cancelled) return;
-
-        const stream = await navigator.mediaDevices.getUserMedia({
-          video: { facingMode: { ideal: "environment" } },
-          audio: false,
-        });
+        const [{ readBarcodes }, stream] = await Promise.all([
+          loadBarcodeReader(),
+          navigator.mediaDevices
+            .getUserMedia({
+              video: {
+                facingMode: { ideal: "environment" },
+                width: { ideal: 1280 },
+                height: { ideal: 720 },
+              },
+              audio: false,
+            })
+            .catch(() =>
+              navigator.mediaDevices.getUserMedia({
+                video: { facingMode: "environment" },
+                audio: false,
+              }),
+            ),
+        ]);
         if (cancelled) {
           stream.getTracks().forEach((track) => track.stop());
           return;
         }
 
+        const activeVideo = videoRef.current;
+        if (!activeVideo) {
+          stream.getTracks().forEach((track) => track.stop());
+          return;
+        }
         streamRef.current = stream;
-        const video = videoElement;
-        if (!video) throw new Error("Відеоелемент камери недоступний.");
-        video.srcObject = stream;
-        await video.play();
+        activeVideo.muted = true;
+        activeVideo.playsInline = true;
+        activeVideo.setAttribute("playsinline", "true");
+        activeVideo.setAttribute("webkit-playsinline", "true");
+        activeVideo.srcObject = stream;
+        await activeVideo.play();
 
         const canvas = document.createElement("canvas");
+        const context = canvas.getContext("2d", { willReadFrequently: true });
+        if (!context) {
+          setErrorMessage(
+            "Не вдалося ініціалізувати обробку кадру. Використайте фото.",
+          );
+          return;
+        }
+
         let lastScanAt = 0;
 
         const scanFrame = (timestamp: number) => {
           if (cancelled) return;
           animationFrameRef.current = requestAnimationFrame(scanFrame);
+          const currentVideo = videoRef.current;
           if (
+            !currentVideo ||
             scanInProgressRef.current ||
             timestamp - lastScanAt < 250 ||
-            video.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
-            video.videoWidth === 0 ||
-            video.videoHeight === 0
+            currentVideo.readyState < HTMLMediaElement.HAVE_CURRENT_DATA ||
+            currentVideo.videoWidth === 0 ||
+            currentVideo.videoHeight === 0
           ) {
             return;
           }
 
           lastScanAt = timestamp;
           scanInProgressRef.current = true;
-          canvas.width = video.videoWidth;
-          canvas.height = video.videoHeight;
-          const context = canvas.getContext("2d");
-          if (!context) {
-            scanInProgressRef.current = false;
-            return;
-          }
-          context.drawImage(video, 0, 0, canvas.width, canvas.height);
+
+          const maxWidth = 960;
+          const scale =
+            currentVideo.videoWidth > maxWidth
+              ? maxWidth / currentVideo.videoWidth
+              : 1;
+          canvas.width = Math.max(1, Math.round(currentVideo.videoWidth * scale));
+          canvas.height = Math.max(
+            1,
+            Math.round(currentVideo.videoHeight * scale),
+          );
+          context.drawImage(currentVideo, 0, 0, canvas.width, canvas.height);
 
           void readBarcodes(
             context.getImageData(0, 0, canvas.width, canvas.height),
@@ -106,6 +162,7 @@ export default function BarcodeScanner({
               formats: ["AllReadable"],
               maxNumberOfSymbols: 1,
               tryHarder: true,
+              tryRotate: true,
             },
           )
             .then((results) => {
@@ -115,7 +172,14 @@ export default function BarcodeScanner({
                 setOpen(false);
               }
             })
-            .catch(() => undefined)
+            .catch(() => {
+              if (!cancelled && !decoderErrorShown) {
+                decoderErrorShown = true;
+                setErrorMessage(
+                  "Не вдалося завантажити модуль розпізнавання. Спробуйте сканування з фото.",
+                );
+              }
+            })
             .finally(() => {
               scanInProgressRef.current = false;
             });
@@ -144,21 +208,20 @@ export default function BarcodeScanner({
       }
       streamRef.current?.getTracks().forEach((track) => track.stop());
       streamRef.current = null;
-      if (videoElement) {
-        videoElement.pause();
-        videoElement.srcObject = null;
-      }
+      video.pause();
+      video.srcObject = null;
     };
-  }, [open]);
+  }, [open, videoMounted]);
 
   async function scanPhoto(file: File) {
     setErrorMessage("");
     try {
-      const { readBarcodes } = await import("zxing-wasm/reader");
+      const { readBarcodes } = await loadBarcodeReader();
       const results = await readBarcodes(file, {
         formats: ["AllReadable"],
         maxNumberOfSymbols: 1,
         tryHarder: true,
+        tryRotate: true,
       });
       const value = results[0]?.text.trim();
       if (!value) throw new Error("Штрихкод не розпізнано.");
@@ -209,7 +272,7 @@ export default function BarcodeScanner({
             }}
           >
             <video
-              ref={videoRef}
+              ref={handleVideoRef}
               autoPlay
               muted
               playsInline
