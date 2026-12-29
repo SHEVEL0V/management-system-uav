@@ -4,37 +4,15 @@ import { FieldValue } from "firebase-admin/firestore";
 import { hasPermission } from "@/features/auth/access-control";
 import { getCurrentUser } from "@/features/auth/server/session";
 import { getAdminFirestore } from "@/lib/firebase-admin";
+import { isRecord, text } from "@/lib/validation";
+import { loadDictionary } from "@/features/dictionaries/server/queries";
 import {
   dictionaryKinds,
-  type AccountingStatus,
   type DictionaryKind,
   type DictionaryRecord,
   type TrackingMode,
   type StackComponentSource,
-  normalizeAccountingStatus,
 } from "@/features/dictionaries/types";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(
-  value: unknown,
-  maxLength: number,
-  allowEmpty = false,
-): string | null {
-  if (typeof value !== "string") return null;
-  const normalized = value.trim();
-  return (
-    (allowEmpty || normalized.length > 0) && normalized.length <= maxLength
-  )
-    ? normalized
-    : null;
-}
-
-function isAccountingStatus(value: unknown): value is AccountingStatus {
-  return normalizeAccountingStatus(value) !== null;
-}
 
 function isTrackingMode(value: unknown): value is TrackingMode {
   return value === "serialized" || value === "quantity";
@@ -44,75 +22,10 @@ function isDictionaryKind(value: unknown): value is DictionaryKind {
   return dictionaryKinds.some((kind) => kind === value);
 }
 
-function toDictionaryRecord(
-  id: string,
-  data: FirebaseFirestore.DocumentData,
-): DictionaryRecord {
-  return {
-    id,
-    kind: data.kind,
-    name: String(data.name ?? ""),
-    nomenclatureCode:
-      data.kind === "unit" || data.kind === "workType"
-        ? ""
-        : String(data.nomenclatureCode ?? ""),
-    category:
-      data.kind === "unit" || data.kind === "workType"
-        ? ""
-        : String(data.category ?? ""),
-    accountingStatus: isAccountingStatus(data.accountingStatus)
-      ? normalizeAccountingStatus(data.accountingStatus)
-      : null,
-    trackingMode: isTrackingMode(data.trackingMode)
-      ? data.trackingMode
-      : null,
-    note: String(data.note ?? ""),
-    active: data.active !== false,
-    ...(typeof data.modelId === "string" ? { modelId: data.modelId } : {}),
-    ...(Array.isArray(data.components)
-      ? {
-          components: data.components
-            .filter(
-              (component) =>
-                isRecord(component) &&
-                typeof component.componentId === "string" &&
-                Number.isInteger(component.quantity),
-            )
-            .map((component) => ({
-              componentId: component.componentId as string,
-              quantity: component.quantity as number,
-              firmwareVersion:
-                typeof component.firmwareVersion === "string"
-                  ? component.firmwareVersion
-                  : "",
-              source:
-                component.source === "additional"
-                  ? ("additional" as StackComponentSource)
-                  : ("factory" as StackComponentSource),
-            })),
-        }
-      : {}),
-  };
-}
-
 async function authorize(permission: "dictionaries.view" | "dictionaries.manage") {
   const user = await getCurrentUser();
   if (!user || !hasPermission(user, permission)) return null;
   return user;
-}
-
-async function loadRecords(
-  kind: DictionaryKind,
-): Promise<DictionaryRecord[]> {
-  const snapshot = await getAdminFirestore()
-    .collection("dictionaries")
-    .where("kind", "==", kind)
-    .get();
-  return snapshot.docs
-    .sort((left, right) =>
-      String(left.data().name).localeCompare(String(right.data().name), "uk"),
-    )
-    .map((document) => toDictionaryRecord(document.id, document.data()));
 }
 
 export async function getAllDictionaryRecords(): Promise<
@@ -123,7 +36,9 @@ export async function getAllDictionaryRecords(): Promise<
   if (!user) return { error: "Access denied." };
 
   const entries = await Promise.all(
-    dictionaryKinds.map(async (kind) => [kind, await loadRecords(kind)] as const),
+    dictionaryKinds.map(
+      async (kind) => [kind, await loadDictionary(kind, true)] as const,
+    ),
   );
   return {
     recordsByKind: Object.fromEntries(entries) as Partial<
@@ -138,7 +53,7 @@ export async function getDictionaryRecords(
   const user = await authorize("dictionaries.view");
   if (!user) return { error: "Access denied." };
   if (!isDictionaryKind(value)) return { error: "Invalid dictionary kind." };
-  return { records: await loadRecords(value) };
+  return { records: await loadDictionary(value, true) };
 }
 
 export async function saveDictionaryRecord(
@@ -167,26 +82,25 @@ export async function saveDictionaryRecord(
     kind: payload.kind,
     name,
     nomenclatureCode:
-      payload.kind === "unit" || payload.kind === "workType"
+      payload.kind === "unit" ||
+      payload.kind === "workType" ||
+      payload.kind === "category" ||
+      payload.kind === "firmwareVersion" ||
+      payload.kind === "stack"
         ? ""
         : nomenclatureCode,
     category:
-      payload.kind === "unit" || payload.kind === "workType" ? "" : category,
+      payload.kind === "unit" ||
+      payload.kind === "workType" ||
+      payload.kind === "category" ||
+      payload.kind === "firmwareVersion"
+        ? ""
+        : category,
     note,
     active: payload.active !== false,
     updatedAt: FieldValue.serverTimestamp(),
     updatedBy: user.uid,
   };
-
-  if (payload.kind === "component" || payload.kind === "uavModel") {
-    const accountingStatus = normalizeAccountingStatus(
-      payload.accountingStatus,
-    );
-    if (!accountingStatus) {
-      return { error: "Invalid accounting status." };
-    }
-    data.accountingStatus = accountingStatus;
-  }
 
   if (payload.kind === "component") {
     if (!isTrackingMode(payload.trackingMode)) {
@@ -298,6 +212,9 @@ export async function saveDictionaryRecord(
   if (
     payload.kind !== "unit" &&
     payload.kind !== "workType" &&
+    payload.kind !== "category" &&
+    payload.kind !== "firmwareVersion" &&
+    payload.kind !== "stack" &&
     nomenclatureCode &&
     sameKindRecords.docs.some(
       (document) =>

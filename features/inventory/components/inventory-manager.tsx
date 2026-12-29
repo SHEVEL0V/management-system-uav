@@ -35,9 +35,10 @@ import type {
   StockMovementSummary,
   UnitStockBalance,
 } from "@/features/inventory/types";
-import type {
-  AccountingStatus,
-  DictionaryRecord,
+import {
+  accountingStatusLabels,
+  type AccountingStatus,
+  type DictionaryRecord,
 } from "@/features/dictionaries/types";
 
 type StockData = {
@@ -58,12 +59,6 @@ const stateLabels = {
   stock: "На складі",
   issued: "Видано",
   installed: "Встановлено",
-};
-
-const accountingStatusLabels: Record<AccountingStatus, string> = {
-  brigade: "Бригада",
-  procurement: "Закупівля",
-  volunteers: "Волонтери",
 };
 
 const movementActionLabels: Record<string, string> = {
@@ -214,7 +209,14 @@ export default function InventoryManager({
         itemId,
         unitId,
         accountingStatus,
-        ...(isSerialized ? { serialNumbers: parsedSerials } : { quantity }),
+        ...(isSerialized
+          ? { serialNumbers: parsedSerials }
+          : {
+              quantity,
+              ...(parsedSerials.length > 0
+                ? { serialNumbers: parsedSerials }
+                : {}),
+            }),
       });
       if (result.error) {
         throw new Error(result.error || "Не вдалося провести складську операцію.");
@@ -347,14 +349,7 @@ export default function InventoryManager({
                     labelId="inventory-item-label"
                     value={itemId}
                     label="Номенклатура"
-                    onChange={(event) => {
-                      const nextId = event.target.value;
-                      setItemId(nextId);
-                      const nextItem = items.find((item) => item.id === nextId);
-                      if (nextItem?.accountingStatus) {
-                        setAccountingStatus(nextItem.accountingStatus);
-                      }
-                    }}
+                    onChange={(event) => setItemId(event.target.value)}
                   >
                     {items.map((item) => (
                       <MenuItem key={item.id} value={item.id}>
@@ -408,45 +403,45 @@ export default function InventoryManager({
                   </Select>
                 </FormControl>
                 {action === "receive" && (
-                  <>
-                    <FormControl fullWidth>
-                      <InputLabel id="receive-mode-label">Тип прийому</InputLabel>
-                      <Select
-                        labelId="receive-mode-label"
-                        value={receiveMode}
-                        label="Тип прийому"
-                        onChange={(event) =>
-                          setReceiveMode(
-                            event.target.value as "new" | "return",
-                          )
-                        }
-                      >
-                        <MenuItem value="new">Нове надходження</MenuItem>
-                        <MenuItem value="return">
-                          Повернення з підрозділу
-                        </MenuItem>
-                      </Select>
-                    </FormControl>
-                    <FormControl fullWidth>
-                      <InputLabel id="accounting-source-label">
-                        Джерело / облік
-                      </InputLabel>
-                      <Select
-                        labelId="accounting-source-label"
-                        value={accountingStatus}
-                        label="Джерело / облік"
-                        onChange={(event) =>
-                          setAccountingStatus(
-                            event.target.value as AccountingStatus,
-                          )
-                        }
-                      >
-                        <MenuItem value="brigade">Бригада</MenuItem>
-                        <MenuItem value="procurement">Закупівля</MenuItem>
-                        <MenuItem value="volunteers">Волонтери</MenuItem>
-                      </Select>
-                    </FormControl>
-                  </>
+                  <FormControl fullWidth>
+                    <InputLabel id="receive-mode-label">Тип прийому</InputLabel>
+                    <Select
+                      labelId="receive-mode-label"
+                      value={receiveMode}
+                      label="Тип прийому"
+                      onChange={(event) =>
+                        setReceiveMode(
+                          event.target.value as "new" | "return",
+                        )
+                      }
+                    >
+                      <MenuItem value="new">Нове надходження</MenuItem>
+                      <MenuItem value="return">
+                        Повернення з підрозділу
+                      </MenuItem>
+                    </Select>
+                  </FormControl>
+                )}
+                {(action === "receive" || !isSerialized) && (
+                  <FormControl fullWidth>
+                    <InputLabel id="accounting-source-label">
+                      Джерело / облік
+                    </InputLabel>
+                    <Select
+                      labelId="accounting-source-label"
+                      value={accountingStatus}
+                      label="Джерело / облік"
+                      onChange={(event) =>
+                        setAccountingStatus(
+                          event.target.value as AccountingStatus,
+                        )
+                      }
+                    >
+                      <MenuItem value="brigade">Бригада</MenuItem>
+                      <MenuItem value="procurement">Закупівля</MenuItem>
+                      <MenuItem value="volunteers">Волонтери</MenuItem>
+                    </Select>
+                  </FormControl>
                 )}
               </Stack>
 
@@ -464,14 +459,29 @@ export default function InventoryManager({
                   <BarcodeScanner onDetected={appendScannedSerial} />
                 </Stack>
               ) : (
-                <TextField
-                  label="Кількість"
-                  type="number"
-                  value={quantity}
-                  onChange={(event) => setQuantity(Number(event.target.value))}
-                  slotProps={{ htmlInput: { min: 1, max: 100000 } }}
-                  required
-                />
+                <Stack spacing={1.5}>
+                  <TextField
+                    label="Кількість"
+                    type="number"
+                    value={quantity}
+                    onChange={(event) => setQuantity(Number(event.target.value))}
+                    slotProps={{ htmlInput: { min: 1, max: 100000 } }}
+                    required
+                  />
+                  <TextField
+                    label="Серійні номери (необов’язково, по одному в рядку)"
+                    value={serialInput}
+                    onChange={(event) => setSerialInput(event.target.value)}
+                    multiline
+                    minRows={2}
+                    helperText={
+                      uniqueSerialCount > 0
+                        ? `Відскановано унікальних СН: ${uniqueSerialCount}`
+                        : "Можна залишити порожнім для кількісного обліку"
+                    }
+                  />
+                  <BarcodeScanner onDetected={appendScannedSerial} />
+                </Stack>
               )}
 
               <Button

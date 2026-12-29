@@ -9,7 +9,7 @@ import {
 import { getAdminAuth } from "@/lib/firebase-admin";
 
 const maxRecentSignInAgeSeconds = 5 * 60;
-const rememberedSessionDurationMs = 5 * 24 * 60 * 60 * 1000;
+const rememberedSessionDurationMs = 24 * 60 * 60 * 1000;
 const temporarySessionDurationMs = 12 * 60 * 60 * 1000;
 
 type SessionActionResult =

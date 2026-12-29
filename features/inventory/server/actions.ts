@@ -5,10 +5,10 @@ import { hasPermission } from "@/features/auth/access-control";
 import { getCurrentUser } from "@/features/auth/server/session";
 import { getActorLabel } from "@/features/auth/types";
 import { getAdminFirestore } from "@/lib/firebase-admin";
+import { isRecord, text } from "@/lib/validation";
+import { loadDictionary } from "@/features/dictionaries/server/queries";
 import {
-  dictionaryKinds,
   type AccountingStatus,
-  type DictionaryKind,
   type DictionaryRecord,
 } from "@/features/dictionaries/types";
 import { normalizeAccountingStatus } from "@/features/dictionaries/types";
@@ -22,18 +22,6 @@ import type {
   StockMovementSummary,
   UnitStockBalance,
 } from "@/features/inventory/types";
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown, maxLength: number): string | null {
-  if (typeof value !== "string") return null;
-  const normalized = value.trim();
-  return normalized.length > 0 && normalized.length <= maxLength
-    ? normalized
-    : null;
-}
 
 function toIsoString(value: unknown): string | null {
   if (
@@ -86,28 +74,6 @@ function toInventoryAsset(
       ? { firmwareVersion: data.firmwareVersion }
       : {}),
     receivedAt: toIsoString(data.receivedAt) ?? toIsoString(data.createdAt),
-  };
-}
-
-function toDictionaryRecord(
-  id: string,
-  data: FirebaseFirestore.DocumentData,
-): DictionaryRecord {
-  const kind = dictionaryKinds.find((candidate) => candidate === data.kind);
-  if (!kind) throw new Error("Stored dictionary entry has an invalid kind.");
-  return {
-    id,
-    kind: kind as DictionaryKind,
-    name: String(data.name ?? ""),
-    nomenclatureCode: String(data.nomenclatureCode ?? ""),
-    category: String(data.category ?? ""),
-    accountingStatus: normalizeAccountingStatus(data.accountingStatus),
-    trackingMode:
-      data.trackingMode === "serialized" || data.trackingMode === "quantity"
-        ? data.trackingMode
-        : null,
-    note: String(data.note ?? ""),
-    active: data.active !== false,
   };
 }
 
@@ -222,16 +188,6 @@ async function loadInventory() {
         left.accountingStatus.localeCompare(right.accountingStatus),
     ),
   };
-}
-
-async function loadDictionary(kind: DictionaryKind) {
-  const snapshot = await getAdminFirestore()
-    .collection("dictionaries")
-    .where("kind", "==", kind)
-    .get();
-  return snapshot.docs.map((document) =>
-    toDictionaryRecord(document.id, document.data()),
-  );
 }
 
 export async function getInventoryPageData(): Promise<
@@ -474,14 +430,44 @@ export async function recordInventoryMovement(
       return { error: "Вкажіть кількість від 1 до 100000." };
     }
 
+    const optionalSerials = Array.isArray(payload.serialNumbers)
+      ? Array.from(
+          new Set(
+            payload.serialNumbers
+              .filter((serial): serial is string => typeof serial === "string")
+              .map((serial) => serial.trim())
+              .filter(Boolean),
+          ),
+        )
+      : [];
+    if (
+      optionalSerials.length > 100 ||
+      optionalSerials.some((serial) => serial.length > 128)
+    ) {
+      return { error: "Вкажіть до 100 коректних серійних номерів." };
+    }
+
     const unitBalanceRef = firestore
+      .collection("unitStockBalances")
+      .doc(`${unitId}__${itemId}__${accountingStatus}`);
+    const legacyBalanceRef = firestore
       .collection("unitStockBalances")
       .doc(`${unitId}__${itemId}`);
     await firestore.runTransaction(async (transaction) => {
-      const unitBalanceSnapshot = await transaction.get(unitBalanceRef);
-      const issuedQuantity = Number(unitBalanceSnapshot.data()?.quantity ?? 0);
+      const [scopedSnapshot, legacySnapshot] = await Promise.all([
+        transaction.get(unitBalanceRef),
+        transaction.get(legacyBalanceRef),
+      ]);
+      const useLegacy =
+        !scopedSnapshot.exists &&
+        legacySnapshot.exists &&
+        (normalizeAccountingStatus(legacySnapshot.data()?.accountingStatus) ??
+          "brigade") === accountingStatus;
+      const targetRef = useLegacy ? legacyBalanceRef : unitBalanceRef;
+      const targetSnapshot = useLegacy ? legacySnapshot : scopedSnapshot;
+      const issuedQuantity = Number(targetSnapshot.data()?.quantity ?? 0);
       const warehouseQuantity = Number(
-        unitBalanceSnapshot.data()?.warehouseQuantity ?? 0,
+        targetSnapshot.data()?.warehouseQuantity ?? 0,
       );
       const amount = quantity;
 
@@ -491,7 +477,7 @@ export async function recordInventoryMovement(
         if (receiveMode === "return") {
           if (issuedQuantity < amount) {
             throw new InventoryError(
-              "У вибраного підрозділу немає такої кількості для повернення.",
+              "У вибраного підрозділу немає такої кількості для повернення за цим обліком.",
             );
           }
           nextIssued = issuedQuantity - amount;
@@ -500,7 +486,7 @@ export async function recordInventoryMovement(
       } else {
         if (warehouseQuantity < amount) {
           throw new InventoryError(
-            "Недостатній залишок на складі для вибраного підрозділу.",
+            "Недостатній залишок на складі для вибраного підрозділу та обліку.",
           );
         }
         nextWarehouse = warehouseQuantity - amount;
@@ -508,7 +494,7 @@ export async function recordInventoryMovement(
       }
 
       transaction.set(
-        unitBalanceRef,
+        targetRef,
         {
           unitId,
           unitName,
@@ -521,7 +507,13 @@ export async function recordInventoryMovement(
         },
         { merge: true },
       );
-      transaction.create(movementRef, { ...movementBase, quantity });
+      transaction.create(movementRef, {
+        ...movementBase,
+        quantity,
+        ...(optionalSerials.length > 0
+          ? { serialNumbers: optionalSerials }
+          : {}),
+      });
     });
     return { quantity };
   } catch (error) {
@@ -565,18 +557,11 @@ export async function reconcileUnassignedBalance(
   const unitName = String(unitSnapshot.data()?.name);
 
   const legacyRef = firestore.collection("stockBalances").doc(componentId);
-  const unitBalanceRef = firestore
-    .collection("unitStockBalances")
-    .doc(`${unitId}__${componentId}`);
-  const movementRef = firestore.collection("stockMovements").doc();
   const performedByName = getActorLabel(user);
 
   try {
     await firestore.runTransaction(async (transaction) => {
-      const [legacySnapshot, unitBalanceSnapshot] = await Promise.all([
-        transaction.get(legacyRef),
-        transaction.get(unitBalanceRef),
-      ]);
+      const legacySnapshot = await transaction.get(legacyRef);
       if (!legacySnapshot.exists) {
         throw new InventoryError("Нерозподілений залишок не знайдено.");
       }
@@ -588,6 +573,10 @@ export async function reconcileUnassignedBalance(
       const accountingStatus =
         normalizeAccountingStatus(legacySnapshot.data()?.accountingStatus) ??
         "brigade";
+      const unitBalanceRef = firestore
+        .collection("unitStockBalances")
+        .doc(`${unitId}__${componentId}__${accountingStatus}`);
+      const unitBalanceSnapshot = await transaction.get(unitBalanceRef);
 
       transaction.update(legacyRef, {
         quantity: legacyQuantity - quantity,
@@ -609,20 +598,23 @@ export async function reconcileUnassignedBalance(
         },
         { merge: true },
       );
-      transaction.create(movementRef, {
-        action: "reconcile",
-        kind: "component",
-        itemId: componentId,
-        itemName: componentName,
-        unitId,
-        unitName,
-        accountingStatus,
-        quantity,
-        serialNumbers: [],
-        performedBy: user.uid,
-        performedByName,
-        createdAt: FieldValue.serverTimestamp(),
-      });
+      transaction.create(
+        firestore.collection("stockMovements").doc(),
+        {
+          action: "reconcile",
+          kind: "component",
+          itemId: componentId,
+          itemName: componentName,
+          unitId,
+          unitName,
+          accountingStatus,
+          quantity,
+          serialNumbers: [],
+          performedBy: user.uid,
+          performedByName,
+          createdAt: FieldValue.serverTimestamp(),
+        },
+      );
     });
     return { status: "updated" };
   } catch (error) {

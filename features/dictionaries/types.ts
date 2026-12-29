@@ -4,10 +4,18 @@ export const dictionaryKinds = [
   "unit",
   "stack",
   "workType",
+  "category",
+  "firmwareVersion",
 ] as const;
 
 export type DictionaryKind = (typeof dictionaryKinds)[number];
 export type AccountingStatus = "brigade" | "procurement" | "volunteers";
+
+export const accountingStatusLabels: Record<AccountingStatus, string> = {
+  brigade: "Бригада",
+  procurement: "Закупівля",
+  volunteers: "Волонтери",
+};
 export type TrackingMode = "serialized" | "quantity";
 export type StackComponentSource = "factory" | "additional";
 

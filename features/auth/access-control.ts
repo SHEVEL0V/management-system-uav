@@ -16,7 +16,8 @@ export type Permission =
   | "inventory.view"
   | "inventory.manage"
   | "repairs.manage"
-  | "requests.manage";
+  | "requests.manage"
+  | "history.view";
 
 export const menuSections = [
   { id: "drones", label: "БПЛА", permission: "drones.view" },
@@ -24,6 +25,7 @@ export const menuSections = [
   { id: "inventory", label: "Склад", permission: "inventory.view" },
   { id: "repairs", label: "Ремонти", permission: "repairs.view" },
   { id: "requests", label: "Заявки", permission: "requests.view" },
+  { id: "history", label: "Історія операцій", permission: "history.view" },
   { id: "settings", label: "Налаштування", permission: "settings.manage" },
 ] as const satisfies readonly {
   id: string;
@@ -52,6 +54,7 @@ const permissionSections: Record<Permission, MenuSection | null> = {
   "requests.view": "requests",
   "requests.edit": "requests",
   "requests.manage": "requests",
+  "history.view": "history",
   "settings.manage": "settings",
 };
 
@@ -72,6 +75,7 @@ const rolePermissions: Record<AccessRole, readonly Permission[]> = {
     "inventory.manage",
     "repairs.manage",
     "requests.manage",
+    "history.view",
   ],
   operator: [
     "dashboard.view",
@@ -86,6 +90,7 @@ const rolePermissions: Record<AccessRole, readonly Permission[]> = {
     "inventory.manage",
     "repairs.manage",
     "requests.manage",
+    "history.view",
   ],
   viewer: [
     "dashboard.view",
@@ -94,6 +99,7 @@ const rolePermissions: Record<AccessRole, readonly Permission[]> = {
     "repairs.view",
     "requests.view",
     "inventory.view",
+    "history.view",
   ],
 };
 

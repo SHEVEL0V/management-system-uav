@@ -8,10 +8,8 @@ import {
   Button,
   Card,
   CardContent,
-  Checkbox,
   Chip,
   FormControl,
-  FormControlLabel,
   IconButton,
   InputLabel,
   MenuItem,
@@ -27,7 +25,6 @@ import ChevronRight from "@mui/icons-material/ChevronRight";
 import {
   createUnitRequest,
   getRequestsPageData,
-  toggleUnitRequestTask,
   updateUnitRequestStatus,
 } from "@/features/requests/server/actions";
 import type { DictionaryRecord } from "@/features/dictionaries/types";
@@ -101,7 +98,6 @@ export default function RequestsManager({
   const [stackId, setStackId] = useState("");
   const [droneSerial, setDroneSerial] = useState("");
   const [note, setNote] = useState("");
-  const [tasksInput, setTasksInput] = useState("");
   const [units, setUnits] = useState<DictionaryRecord[]>([]);
   const [models, setModels] = useState<DictionaryRecord[]>([]);
   const [stacks, setStacks] = useState<DictionaryRecord[]>([]);
@@ -190,16 +186,11 @@ export default function RequestsManager({
         requestedDate,
         droneSerial: droneSerial.trim() || undefined,
         note,
-        tasks: tasksInput
-          .split(/\r?\n/)
-          .map((line) => line.trim())
-          .filter(Boolean),
       });
       if (result.error) throw new Error(result.error);
       applyData(await loadData());
       setDroneSerial("");
       setNote("");
-      setTasksInput("");
       setSuccessMessage("Заявку створено.");
     } catch (error) {
       setErrorMessage(
@@ -207,21 +198,6 @@ export default function RequestsManager({
       );
     } finally {
       setIsSaving(false);
-    }
-  }
-
-  async function toggleTask(id: string, taskId: string, done: boolean) {
-    setErrorMessage("");
-    try {
-      const result = await toggleUnitRequestTask({ id, taskId, done });
-      if (result.error) throw new Error(result.error);
-      applyData(await loadData());
-    } catch (error) {
-      setErrorMessage(
-        error instanceof Error
-          ? error.message
-          : "Не вдалося оновити дію заявки.",
-      );
     }
   }
 
@@ -393,14 +369,6 @@ export default function RequestsManager({
                 minRows={2}
                 slotProps={{ htmlInput: { maxLength: 1000 } }}
               />
-              <TextField
-                label="Дії для майстерні (необов’язково, по одній у рядку)"
-                value={tasksInput}
-                onChange={(event) => setTasksInput(event.target.value)}
-                multiline
-                minRows={2}
-                placeholder="Наприклад: прошити VTX, замінити приймач"
-              />
               <Button
                 type="submit"
                 variant="contained"
@@ -531,44 +499,6 @@ export default function RequestsManager({
                       <Typography sx={{ mt: 0.75, fontSize: 13 }}>
                         {request.note}
                       </Typography>
-                    )}
-                    {request.tasks.length > 0 && (
-                      <Stack sx={{ mt: 1 }}>
-                        {request.tasks.map((task) => (
-                          <FormControlLabel
-                            key={task.id}
-                            control={
-                              <Checkbox
-                                size="small"
-                                checked={task.done}
-                                disabled={!canManage}
-                                onChange={(event) =>
-                                  void toggleTask(
-                                    request.id,
-                                    task.id,
-                                    event.target.checked,
-                                  )
-                                }
-                              />
-                            }
-                            label={
-                              <Typography
-                                sx={{
-                                  fontSize: 13,
-                                  textDecoration: task.done
-                                    ? "line-through"
-                                    : "none",
-                                }}
-                              >
-                                {task.label}
-                                {task.completedByName
-                                  ? ` — ${task.completedByName}`
-                                  : ""}
-                              </Typography>
-                            }
-                          />
-                        ))}
-                      </Stack>
                     )}
                     <Typography color="text.secondary" sx={{ mt: 0.75, fontSize: 11 }}>
                       Створив: {request.createdByName || "—"}

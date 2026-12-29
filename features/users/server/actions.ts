@@ -13,12 +13,9 @@ import {
 } from "@/features/auth/access-control";
 import { getCurrentUser } from "@/features/auth/server/session";
 import { getAdminAuth } from "@/lib/firebase-admin";
+import { isRecord } from "@/lib/validation";
 
 const pageSize = 100;
-
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
 
 async function getAdministrator() {
   const requester = await getCurrentUser();

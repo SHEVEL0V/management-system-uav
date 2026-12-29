@@ -5,17 +5,11 @@ import { hasPermission } from "@/features/auth/access-control";
 import { getCurrentUser } from "@/features/auth/server/session";
 import { getActorLabel } from "@/features/auth/types";
 import { getAdminFirestore } from "@/lib/firebase-admin";
-import {
-  normalizeAccountingStatus,
-  type DictionaryKind,
-  type DictionaryRecord,
-} from "@/features/dictionaries/types";
+import { isRecord, text } from "@/lib/validation";
+import { loadDictionary } from "@/features/dictionaries/server/queries";
+import type { DictionaryRecord } from "@/features/dictionaries/types";
 import { getSerialAssetId } from "@/features/inventory/lib/ids";
-import type {
-  RequestStatus,
-  RequestTask,
-  UnitRequest,
-} from "@/features/requests/types";
+import type { RequestStatus, UnitRequest } from "@/features/requests/types";
 
 const requestStatuses: RequestStatus[] = [
   "new",
@@ -31,52 +25,8 @@ const allowedTransitions: Partial<Record<RequestStatus, RequestStatus[]>> = {
   in_progress: ["completed", "rejected"],
 };
 
-function isRecord(value: unknown): value is Record<string, unknown> {
-  return typeof value === "object" && value !== null && !Array.isArray(value);
-}
-
-function text(value: unknown, maxLength: number): string | null {
-  if (typeof value !== "string") return null;
-  const normalized = value.trim();
-  return normalized.length > 0 && normalized.length <= maxLength
-    ? normalized
-    : null;
-}
-
 function isRequestStatus(value: unknown): value is RequestStatus {
   return requestStatuses.some((status) => status === value);
-}
-
-function toDictionaryRecord(
-  id: string,
-  data: FirebaseFirestore.DocumentData,
-): DictionaryRecord {
-  return {
-    id,
-    kind: data.kind as DictionaryKind,
-    name: String(data.name ?? ""),
-    nomenclatureCode: String(data.nomenclatureCode ?? ""),
-    category: String(data.category ?? ""),
-    accountingStatus:
-      normalizeAccountingStatus(data.accountingStatus),
-    trackingMode:
-      data.trackingMode === "serialized" || data.trackingMode === "quantity"
-        ? data.trackingMode
-        : null,
-    note: String(data.note ?? ""),
-    active: data.active !== false,
-    ...(typeof data.modelId === "string" ? { modelId: data.modelId } : {}),
-  };
-}
-
-async function loadDictionary(kind: DictionaryKind) {
-  const snapshot = await getAdminFirestore()
-    .collection("dictionaries")
-    .where("kind", "==", kind)
-    .get();
-  return snapshot.docs.map((document) =>
-    toDictionaryRecord(document.id, document.data()),
-  );
 }
 
 export async function getRequestsPageData(): Promise<
@@ -127,30 +77,6 @@ export async function getRequestsPageData(): Promise<
         requestedDate: String(data.requestedDate ?? ""),
         note: String(data.note ?? ""),
         status: isRequestStatus(data.status) ? data.status : "new",
-        tasks: Array.isArray(data.tasks)
-          ? data.tasks
-              .filter(
-                (task): task is Record<string, unknown> =>
-                  isRecord(task) &&
-                  typeof task.id === "string" &&
-                  typeof task.label === "string",
-              )
-              .map(
-                (task): RequestTask => ({
-                  id: String(task.id),
-                  label: String(task.label),
-                  done: task.done === true,
-                  completedByName:
-                    typeof task.completedByName === "string"
-                      ? task.completedByName
-                      : null,
-                  completedAt:
-                    typeof task.completedAt === "string"
-                      ? task.completedAt
-                      : null,
-                }),
-              )
-          : [],
         createdByName: String(data.createdByName ?? ""),
       };
     });
@@ -180,19 +106,6 @@ export async function createUnitRequest(
     ? text(payload.droneSerial, 128)
     : null;
   const note = typeof payload.note === "string" ? payload.note.trim() : "";
-  const rawTasks = Array.isArray(payload.tasks) ? payload.tasks : [];
-  const tasks: RequestTask[] = rawTasks
-    .filter((item): item is string => typeof item === "string")
-    .map((item) => item.trim())
-    .filter(Boolean)
-    .slice(0, 30)
-    .map((label, index) => ({
-      id: `task-${Date.now()}-${index}`,
-      label: label.slice(0, 160),
-      done: false,
-      completedByName: null,
-      completedAt: null,
-    }));
   const [year = 0, month = 0, day = 0] =
     requestedDate?.split("-").map(Number) ?? [];
   const dateIsValid =
@@ -282,60 +195,12 @@ export async function createUnitRequest(
     requestedDate,
     note,
     status: "new" satisfies RequestStatus,
-    tasks,
     createdBy: user.uid,
     createdByName: actorLabel,
     createdAt: FieldValue.serverTimestamp(),
     updatedAt: FieldValue.serverTimestamp(),
   });
   return { id: reference.id };
-}
-
-export async function toggleUnitRequestTask(
-  payload: unknown,
-): Promise<{ status?: "updated"; error?: string }> {
-  const user = await getCurrentUser();
-  if (!user || !hasPermission(user, "requests.manage")) {
-    return { error: "Access denied." };
-  }
-  if (!isRecord(payload) || typeof payload.done !== "boolean") {
-    return { error: "Invalid request task update." };
-  }
-  const id = text(payload.id, 128);
-  const taskId = text(payload.taskId, 128);
-  if (!id || !taskId) return { error: "Invalid request task update." };
-
-  const firestore = getAdminFirestore();
-  const reference = firestore.collection("requests").doc(id);
-  const actorLabel = getActorLabel(user);
-  const result = await firestore.runTransaction(async (transaction) => {
-    const snapshot = await transaction.get(reference);
-    if (!snapshot.exists) return "not-found";
-    const currentTasks = Array.isArray(snapshot.data()?.tasks)
-      ? snapshot.data()!.tasks
-      : [];
-    let found = false;
-    const nextTasks = currentTasks.map((task: Record<string, unknown>) => {
-      if (task.id !== taskId) return task;
-      found = true;
-      return {
-        ...task,
-        done: payload.done,
-        completedByName: payload.done ? actorLabel : null,
-        completedAt: payload.done ? new Date().toISOString() : null,
-      };
-    });
-    if (!found) return "not-found";
-    transaction.update(reference, {
-      tasks: nextTasks,
-      updatedAt: FieldValue.serverTimestamp(),
-      updatedBy: user.uid,
-      updatedByName: actorLabel,
-    });
-    return "updated";
-  });
-  if (result === "not-found") return { error: "Task not found." };
-  return { status: "updated" };
 }
 
 export async function updateUnitRequestStatus(

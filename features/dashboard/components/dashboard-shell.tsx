@@ -26,6 +26,7 @@ import PeopleOutlined from "@mui/icons-material/PeopleOutlined";
 import SettingsOutlined from "@mui/icons-material/SettingsOutlined";
 import Inventory2Outlined from "@mui/icons-material/Inventory2Outlined";
 import LibraryBooksOutlined from "@mui/icons-material/LibraryBooksOutlined";
+import HistoryOutlined from "@mui/icons-material/HistoryOutlined";
 import MenuOutlined from "@mui/icons-material/MenuOutlined";
 import LogoutOutlined from "@mui/icons-material/LogoutOutlined";
 import DarkModeOutlined from "@mui/icons-material/DarkModeOutlined";
@@ -74,6 +75,12 @@ const navigation = [
     href: "/dashboard/requests",
     icon: AssignmentOutlined,
     permission: "requests.view",
+  },
+  {
+    label: "Історія операцій",
+    href: "/dashboard/history",
+    icon: HistoryOutlined,
+    permission: "history.view",
   },
   {
     label: "Користувачі",

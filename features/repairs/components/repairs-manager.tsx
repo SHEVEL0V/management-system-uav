@@ -22,7 +22,11 @@ import {
   Typography,
 } from "@mui/material";
 import type { SelectChangeEvent } from "@mui/material/Select";
-import type { DictionaryRecord } from "@/features/dictionaries/types";
+import {
+  accountingStatusLabels,
+  type AccountingStatus,
+  type DictionaryRecord,
+} from "@/features/dictionaries/types";
 import type { InventoryAsset } from "@/features/inventory/types";
 import BarcodeScanner from "@/features/shared/components/barcode-scanner";
 import {
@@ -43,12 +47,6 @@ const eventLabels: Record<EventKind, string> = {
   firmware: "Прошивка",
 };
 
-const accountingStatusLabels: Record<string, string> = {
-  brigade: "Бригада",
-  procurement: "Закупівля",
-  volunteers: "Волонтери",
-};
-
 export default function RepairsManager({
   canManage,
   initialDroneId,
@@ -59,6 +57,8 @@ export default function RepairsManager({
   const [drones, setDrones] = useState<InventoryAsset[]>([]);
   const [components, setComponents] = useState<DictionaryRecord[]>([]);
   const [workTypes, setWorkTypes] = useState<DictionaryRecord[]>([]);
+  const [modules, setModules] = useState<DictionaryRecord[]>([]);
+  const [firmwareVersions, setFirmwareVersions] = useState<DictionaryRecord[]>([]);
   const [events, setEvents] = useState<MaintenanceEvent[]>([]);
   const [installedComponents, setInstalledComponents] = useState<
     InstalledComponent[]
@@ -68,11 +68,20 @@ export default function RepairsManager({
   const [eventType, setEventType] = useState<EventKind>("work");
   const [componentId, setComponentId] = useState("");
   const [componentAssetId, setComponentAssetId] = useState("");
+  const [componentSerialInput, setComponentSerialInput] = useState("");
+  const [accountingStatus, setAccountingStatus] =
+    useState<AccountingStatus>("brigade");
   const [workType, setWorkType] = useState("");
   const [moduleName, setModuleName] = useState("");
   const [firmwareVersion, setFirmwareVersion] = useState("");
   const [details, setDetails] = useState("");
   const [quantity, setQuantity] = useState(1);
+  const [pendingOperations, setPendingOperations] = useState<
+    Array<{ id: string; summary: string; payload: Record<string, unknown> }>
+  >([]);
+  const [editingOperationId, setEditingOperationId] = useState<string | null>(
+    null,
+  );
   const [isLoading, setIsLoading] = useState(true);
   const [isSaving, setIsSaving] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
@@ -110,6 +119,10 @@ export default function RepairsManager({
         setDrones(assets.filter((asset) => asset.kind === "uav"));
         setComponents(result.components.filter((record) => record.active));
         setWorkTypes(result.workTypes.filter((record) => record.active));
+        setModules(result.modules.filter((record) => record.active));
+        setFirmwareVersions(
+          result.firmwareVersions.filter((record) => record.active),
+        );
         setEvents(result.events);
         setInstalledComponents(result.installedComponents);
         const initialDrone = assets.find(
@@ -143,6 +156,7 @@ export default function RepairsManager({
   function resetComponentSelection() {
     setComponentId("");
     setComponentAssetId("");
+    setComponentSerialInput("");
     setQuantity(1);
   }
 
@@ -211,13 +225,10 @@ export default function RepairsManager({
     setErrorMessage("");
   }
 
-  async function submitEvent(event: React.FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    if (!droneId) return;
-
-    setIsSaving(true);
-    setErrorMessage("");
-    setSuccessMessage("");
+  function buildCurrentOperation(): {
+    summary: string;
+    payload: Record<string, unknown>;
+  } {
     const payload: Record<string, unknown> = {
       droneId,
       eventType,
@@ -227,34 +238,166 @@ export default function RepairsManager({
         .map((serial) => serial.trim())
         .filter(Boolean),
     };
-    if (eventType === "work") payload.workType = workType;
+    let summary = eventLabels[eventType];
+    if (eventType === "work") {
+      payload.workType = workType;
+      summary = details.trim() ? `${workType}: ${details.trim()}` : workType;
+    }
     if (eventType === "firmware") {
       payload.moduleName = moduleName;
       payload.firmwareVersion = firmwareVersion;
       if (componentAssetId) payload.componentAssetId = componentAssetId;
+      summary = `Прошивка ${moduleName} → ${firmwareVersion}`;
     }
     if (eventType === "install" || eventType === "remove") {
       payload.componentId = componentId;
+      const compName = selectedComponent?.name ?? "Комплектуюча";
       if (isSerialized) {
         payload.componentAssetId = componentAssetId;
         const scannedAsset = allAssets.find(
           (asset) => asset.id === componentAssetId,
         );
         if (scannedAsset) payload.componentSerial = scannedAsset.serialNumber;
+        summary = `${eventLabels[eventType]}: ${compName}${scannedAsset ? ` (${scannedAsset.serialNumber})` : ""}`;
       } else {
         payload.quantity = quantity;
+        payload.accountingStatus = accountingStatus;
+        if (componentSerialInput.trim()) {
+          payload.componentSerial = componentSerialInput.trim();
+        }
+        summary = `${eventLabels[eventType]}: ${compName} × ${quantity} (${accountingStatusLabels[accountingStatus] ?? accountingStatus})`;
       }
     }
+    return { summary, payload };
+  }
+
+  function addOperationToQueue() {
+    if (!eventFormValid) return;
+    const operation = buildCurrentOperation();
+    if (editingOperationId) {
+      setPendingOperations((current) =>
+        current.map((item) =>
+          item.id === editingOperationId ? { ...item, ...operation } : item,
+        ),
+      );
+      setEditingOperationId(null);
+    } else {
+      setPendingOperations((current) => [
+        ...current,
+        {
+          id: `${Date.now()}-${current.length}-${Math.random().toString(36).slice(2, 6)}`,
+          ...operation,
+        },
+      ]);
+    }
+    resetComponentSelection();
+    setWorkType("");
+    setModuleName("");
+    setFirmwareVersion("");
+    setDetails("");
+    setErrorMessage("");
+  }
+
+  function editQueuedOperation(operation: {
+    id: string;
+    payload: Record<string, unknown>;
+  }) {
+    const p = operation.payload;
+    if (Array.isArray(p.droneSerials)) {
+      setDroneSerialInput(p.droneSerials.join("\n"));
+    }
+    if (typeof p.droneId === "string" && p.droneId) {
+      setDroneId(p.droneId);
+    }
+    const nextType = p.eventType as EventKind;
+    setEventType(nextType);
+    setDetails(typeof p.details === "string" ? p.details : "");
+    setWorkType(typeof p.workType === "string" ? p.workType : "");
+    setModuleName(typeof p.moduleName === "string" ? p.moduleName : "");
+    setFirmwareVersion(
+      typeof p.firmwareVersion === "string" ? p.firmwareVersion : "",
+    );
+    setComponentId(typeof p.componentId === "string" ? p.componentId : "");
+    setComponentAssetId(
+      typeof p.componentAssetId === "string" ? p.componentAssetId : "",
+    );
+    setComponentSerialInput(
+      typeof p.componentSerial === "string" ? p.componentSerial : "",
+    );
+    setQuantity(typeof p.quantity === "number" ? p.quantity : 1);
+    setAccountingStatus(
+      p.accountingStatus === "brigade" ||
+        p.accountingStatus === "procurement" ||
+        p.accountingStatus === "volunteers"
+        ? p.accountingStatus
+        : "brigade",
+    );
+    setEditingOperationId(operation.id);
+    setErrorMessage("");
+  }
+
+  function cancelEditingOperation() {
+    setEditingOperationId(null);
+    resetComponentSelection();
+    setWorkType("");
+    setModuleName("");
+    setFirmwareVersion("");
+    setDetails("");
+  }
+
+  async function submitEvent(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+
+    const queue =
+      pendingOperations.length > 0
+        ? pendingOperations
+        : eventFormValid
+          ? [{ id: "single", ...buildCurrentOperation() }]
+          : [];
+    if (queue.length === 0) return;
+
+    setIsSaving(true);
+    setErrorMessage("");
+    setSuccessMessage("");
+
+    let completedCount = 0;
+    const remaining: typeof pendingOperations = [];
 
     try {
-      const result = await recordMaintenanceEvent(payload);
-      if ("error" in result) throw new Error(result.error);
+      for (let index = 0; index < queue.length; index++) {
+        const op = queue[index];
+        const result = await recordMaintenanceEvent(op.payload);
+        if ("error" in result) {
+          remaining.push(...queue.slice(index));
+          throw new Error(
+            queue.length > 1
+              ? `Операція «${op.summary}» не виконана: ${result.error}`
+              : result.error,
+          );
+        }
+        completedCount += 1;
+      }
 
       await reloadHistory();
+      setPendingOperations([]);
+      setEditingOperationId(null);
       resetComponentSelection();
+      setWorkType("");
+      setModuleName("");
+      setFirmwareVersion("");
       setDetails("");
-      setSuccessMessage("Запис додано до історії обслуговування.");
+      setSuccessMessage(
+        completedCount > 1
+          ? `Виконано операцій: ${completedCount}.`
+          : "Запис додано до історії обслуговування.",
+      );
     } catch (error) {
+      if (completedCount > 0) {
+        await reloadHistory().catch(() => undefined);
+      }
+      if (pendingOperations.length > 0) {
+        setPendingOperations(remaining);
+      }
       setErrorMessage(
         error instanceof Error ? error.message : "Не вдалося зберегти запис.",
       );
@@ -263,11 +406,16 @@ export default function RepairsManager({
     }
   }
 
+  const isDictionaryWorkType =
+    workTypes.length > 0 && workTypes.some((item) => item.name === workType);
+  const isDictionaryFirmwareVersion =
+    firmwareVersions.length > 0 &&
+    firmwareVersions.some((item) => item.name === firmwareVersion);
   const emptyHistory = !isLoading && events.length === 0;
   const eventFormValid =
     !!droneSerialInput.trim() &&
     (eventType === "work"
-      ? !!workType.trim() && !!details.trim()
+      ? !!workType.trim()
       : eventType === "firmware"
         ? !!moduleName.trim() && !!firmwareVersion.trim()
         : !!componentId &&
@@ -359,6 +507,7 @@ export default function RepairsManager({
           <Paper
             component="form"
             variant="outlined"
+            noValidate
             onSubmit={submitEvent}
             sx={{ p: { xs: 2, md: 3 } }}
           >
@@ -391,14 +540,10 @@ export default function RepairsManager({
                       </InputLabel>
                       <Select
                         labelId="repair-work-type-label"
-                        value={
-                          workTypes.some((item) => item.name === workType)
-                            ? workType
-                            : ""
-                        }
+                        value={isDictionaryWorkType ? workType : ""}
                         label="Вид робіт зі словника"
                         onChange={(event) => {
-                          if (event.target.value) setWorkType(event.target.value);
+                          setWorkType(event.target.value);
                         }}
                       >
                         <MenuItem value="">Ввести вручну</MenuItem>
@@ -410,12 +555,14 @@ export default function RepairsManager({
                       </Select>
                     </FormControl>
                   )}
-                  <TextField
-                    label="Вид робіт"
-                    value={workType}
-                    onChange={(event) => setWorkType(event.target.value)}
-                    required
-                  />
+                  {!isDictionaryWorkType && (
+                    <TextField
+                      label="Вид робіт"
+                      value={workType}
+                      onChange={(event) => setWorkType(event.target.value)}
+                      required
+                    />
+                  )}
                 </Stack>
               )}
 
@@ -481,7 +628,26 @@ export default function RepairsManager({
                       </FormControl>
                     </Stack>
                   ) : (
-                    <>
+                    <Stack spacing={1.5}>
+                      <FormControl fullWidth>
+                        <InputLabel id="repair-accounting-label">
+                          Облік / джерело
+                        </InputLabel>
+                        <Select
+                          labelId="repair-accounting-label"
+                          value={accountingStatus}
+                          label="Облік / джерело"
+                          onChange={(event) =>
+                            setAccountingStatus(
+                              event.target.value as AccountingStatus,
+                            )
+                          }
+                        >
+                          <MenuItem value="brigade">Бригада</MenuItem>
+                          <MenuItem value="procurement">Закупівля</MenuItem>
+                          <MenuItem value="volunteers">Волонтери</MenuItem>
+                        </Select>
+                      </FormControl>
                       <TextField
                         label="Кількість"
                         type="number"
@@ -492,6 +658,17 @@ export default function RepairsManager({
                         slotProps={{ htmlInput: { min: 1, max: 1000 } }}
                         required
                       />
+                      <TextField
+                        label="Серійний номер комплектуючої (необов’язково)"
+                        value={componentSerialInput}
+                        onChange={(event) =>
+                          setComponentSerialInput(event.target.value)
+                        }
+                        slotProps={{ htmlInput: { maxLength: 128 } }}
+                      />
+                      <BarcodeScanner
+                        onDetected={(value) => setComponentSerialInput(value)}
+                      />
                       {eventType === "remove" && (
                         <Typography color="text.secondary" sx={{ fontSize: 12 }}>
                           Встановлено на БПЛА:{" "}
@@ -500,19 +677,43 @@ export default function RepairsManager({
                           )?.quantity ?? 0}
                         </Typography>
                       )}
-                    </>
+                    </Stack>
                   )}
                 </>
               )}
 
               {eventType === "firmware" && (
                 <>
-                  <TextField
-                    label="Модуль"
-                    value={moduleName}
-                    onChange={(event) => setModuleName(event.target.value)}
-                    required
-                  />
+                  {modules.length > 0 ? (
+                    <FormControl fullWidth required>
+                      <InputLabel id="firmware-module-label">
+                        Модуль (категорія)
+                      </InputLabel>
+                      <Select
+                        labelId="firmware-module-label"
+                        value={
+                          modules.some((item) => item.name === moduleName)
+                            ? moduleName
+                            : ""
+                        }
+                        label="Модуль (категорія)"
+                        onChange={(event) => setModuleName(event.target.value)}
+                      >
+                        {modules.map((item) => (
+                          <MenuItem key={item.id} value={item.name}>
+                            {item.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  ) : (
+                    <TextField
+                      label="Модуль"
+                      value={moduleName}
+                      onChange={(event) => setModuleName(event.target.value)}
+                      required
+                    />
+                  )}
                   <FormControl fullWidth>
                     <InputLabel id="firmware-asset-label">
                       Серійний модуль (необов’язково)
@@ -537,31 +738,179 @@ export default function RepairsManager({
                       ))}
                     </Select>
                   </FormControl>
-                  <TextField
-                    label="Версія прошивки"
-                    value={firmwareVersion}
-                    onChange={(event) => setFirmwareVersion(event.target.value)}
-                    required
-                  />
+                  {firmwareVersions.length > 0 && (
+                    <FormControl fullWidth>
+                      <InputLabel id="firmware-version-select-label">
+                        Версія прошивки зі словника
+                      </InputLabel>
+                      <Select
+                        labelId="firmware-version-select-label"
+                        value={
+                          isDictionaryFirmwareVersion ? firmwareVersion : ""
+                        }
+                        label="Версія прошивки зі словника"
+                        onChange={(event) => {
+                          setFirmwareVersion(event.target.value);
+                        }}
+                      >
+                        <MenuItem value="">Ввести вручну</MenuItem>
+                        {firmwareVersions.map((item) => (
+                          <MenuItem key={item.id} value={item.name}>
+                            {item.name}
+                          </MenuItem>
+                        ))}
+                      </Select>
+                    </FormControl>
+                  )}
+                  {!isDictionaryFirmwareVersion && (
+                    <TextField
+                      label="Версія прошивки"
+                      value={firmwareVersion}
+                      onChange={(event) => setFirmwareVersion(event.target.value)}
+                      required
+                    />
+                  )}
                 </>
               )}
 
               <TextField
-                label={eventType === "work" ? "Опис робіт" : "Примітка"}
+                label="Примітка"
                 value={details}
                 onChange={(event) => setDetails(event.target.value)}
                 multiline
                 minRows={2}
-                required={eventType === "work"}
               />
-              <Button
-                type="submit"
-                variant="contained"
-                disabled={!canManage || !eventFormValid || isSaving}
-                sx={{ alignSelf: "flex-start" }}
-              >
-                {isSaving ? "Збереження…" : "Додати до історії"}
-              </Button>
+              {pendingOperations.length > 0 && (
+                <Stack spacing={1}>
+                  <Stack
+                    direction="row"
+                    sx={{
+                      alignItems: "center",
+                      justifyContent: "space-between",
+                    }}
+                  >
+                    <Typography sx={{ fontSize: 13, fontWeight: 700 }}>
+                      Заплановані операції ({pendingOperations.length}):
+                    </Typography>
+                    {pendingOperations.length > 1 && (
+                      <Button
+                        type="button"
+                        size="small"
+                        color="error"
+                        disabled={isSaving}
+                        onClick={() => {
+                          setPendingOperations([]);
+                          setEditingOperationId(null);
+                        }}
+                      >
+                        Очистити чергу
+                      </Button>
+                    )}
+                  </Stack>
+                  {pendingOperations.map((op) => {
+                    const serials = Array.isArray(op.payload.droneSerials)
+                      ? (op.payload.droneSerials as string[]).join(", ")
+                      : "";
+                    const note =
+                      typeof op.payload.details === "string"
+                        ? op.payload.details.trim()
+                        : "";
+                    const isEditing = editingOperationId === op.id;
+                    return (
+                      <Stack
+                        key={op.id}
+                        direction={{ xs: "column", sm: "row" }}
+                        spacing={1}
+                        sx={{
+                          alignItems: { sm: "center" },
+                          justifyContent: "space-between",
+                          px: 1.5,
+                          py: 1,
+                          border: 1,
+                          borderColor: isEditing ? "primary.main" : "divider",
+                          bgcolor: isEditing ? "action.selected" : "transparent",
+                          borderRadius: 1,
+                        }}
+                      >
+                        <Box>
+                          <Typography variant="body2" sx={{ fontWeight: 600 }}>
+                            {op.summary}
+                          </Typography>
+                          {(serials || note) && (
+                            <Typography variant="caption" color="text.secondary">
+                              {[serials ? `БПЛА: ${serials}` : null, note]
+                                .filter(Boolean)
+                                .join(" · ")}
+                            </Typography>
+                          )}
+                        </Box>
+                        <Stack direction="row" spacing={0.5}>
+                          <Button
+                            type="button"
+                            size="small"
+                            disabled={isSaving}
+                            onClick={() => editQueuedOperation(op)}
+                          >
+                            Редагувати
+                          </Button>
+                          <Button
+                            type="button"
+                            size="small"
+                            color="error"
+                            disabled={isSaving}
+                            onClick={() => {
+                              setPendingOperations((current) =>
+                                current.filter((item) => item.id !== op.id),
+                              );
+                              if (editingOperationId === op.id) {
+                                cancelEditingOperation();
+                              }
+                            }}
+                          >
+                            Видалити
+                          </Button>
+                        </Stack>
+                      </Stack>
+                    );
+                  })}
+                </Stack>
+              )}
+              <Stack direction="row" spacing={1.5} sx={{ flexWrap: "wrap" }}>
+                <Button
+                  type="button"
+                  variant="outlined"
+                  disabled={!canManage || !eventFormValid || isSaving}
+                  onClick={addOperationToQueue}
+                >
+                  {editingOperationId
+                    ? "Зберегти зміни в черзі"
+                    : "Додати в список"}
+                </Button>
+                {editingOperationId && (
+                  <Button
+                    type="button"
+                    disabled={isSaving}
+                    onClick={cancelEditingOperation}
+                  >
+                    Скасувати редагування
+                  </Button>
+                )}
+                <Button
+                  type="submit"
+                  variant="contained"
+                  disabled={
+                    !canManage ||
+                    isSaving ||
+                    (pendingOperations.length === 0 && !eventFormValid)
+                  }
+                >
+                  {isSaving
+                    ? "Збереження…"
+                    : pendingOperations.length > 0
+                      ? `Виконати всі (${pendingOperations.length})`
+                      : "Додати до історії"}
+                </Button>
+              </Stack>
             </Stack>
           </Paper>
         )}

@@ -38,12 +38,8 @@ const kindLabels: Record<DictionaryKind, string> = {
   unit: "Підрозділи",
   stack: "Стеки",
   workType: "Типи робіт",
-};
-
-const accountingStatusLabels = {
-  brigade: "Бригада",
-  procurement: "Закупівля",
-  volunteers: "Волонтери",
+  category: "Категорії / модулі",
+  firmwareVersion: "Версії прошивок",
 };
 
 type StackComponentDraft = {
@@ -57,7 +53,6 @@ type DictionaryDraft = {
   name: string;
   nomenclatureCode: string;
   category: string;
-  accountingStatus: "brigade" | "procurement" | "volunteers";
   trackingMode: "serialized" | "quantity";
   note: string;
   modelId: string;
@@ -68,7 +63,6 @@ const initialDraft: DictionaryDraft = {
   name: "",
   nomenclatureCode: "",
   category: "",
-  accountingStatus: "brigade",
   trackingMode: "serialized",
   note: "",
   modelId: "",
@@ -123,6 +117,10 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
   const activeModels = useMemo(
     () => (allRecords.uavModel ?? []).filter((record) => record.active !== false),
     [allRecords.uavModel],
+  );
+  const activeCategories = useMemo(
+    () => (allRecords.category ?? []).filter((record) => record.active !== false),
+    [allRecords.category],
   );
   const modelNames = useMemo(
     () => new Map(activeModels.map((model) => [model.id, model.name])),
@@ -180,7 +178,6 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
       name: record.name,
       nomenclatureCode: record.nomenclatureCode,
       category: record.category,
-      accountingStatus: record.accountingStatus ?? "brigade",
       trackingMode: record.trackingMode ?? "serialized",
       note: record.note,
       modelId: record.modelId ?? "",
@@ -311,14 +308,22 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
                       ? "Назва підрозділу / організації"
                       : kind === "workType"
                         ? "Назва роботи"
-                        : "Назва"
+                        : kind === "category"
+                          ? "Назва категорії (наприклад: VTX, VRX, FC)"
+                          : kind === "firmwareVersion"
+                            ? "Версія прошивки (наприклад: ELRS 3.4.3)"
+                            : "Назва"
                   }
                   value={draft.name}
                   onChange={(event) => setDraft({ ...draft, name: event.target.value })}
                   required
                   fullWidth
                 />
-                {kind !== "unit" && kind !== "workType" && (
+                {kind !== "unit" &&
+                  kind !== "workType" &&
+                  kind !== "category" &&
+                  kind !== "firmwareVersion" &&
+                  kind !== "stack" && (
                   <TextField
                     label="Номенклатурний код"
                     value={draft.nomenclatureCode}
@@ -331,57 +336,70 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
                     fullWidth
                   />
                 )}
-                {kind !== "unit" && kind !== "stack" && kind !== "workType" && (
-                  <TextField
-                    label="Категорія"
-                    value={draft.category}
-                    onChange={(event) => setDraft({ ...draft, category: event.target.value })}
-                    fullWidth
-                  />
-                )}
-              </Stack>
-
-              {(kind === "component" || kind === "uavModel") && (
-                <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
-                  <FormControl fullWidth>
-                    <InputLabel id="accounting-status-label">Статус обліку</InputLabel>
-                    <Select
-                      labelId="accounting-status-label"
-                      value={draft.accountingStatus}
-                      label="Статус обліку"
-                      onChange={(event) =>
-                        setDraft({
-                          ...draft,
-                          accountingStatus: event.target.value as
-                            "brigade" | "procurement" | "volunteers",
-                        })
-                      }
-                    >
-                      <MenuItem value="brigade">{accountingStatusLabels.brigade}</MenuItem>
-                      <MenuItem value="procurement">{accountingStatusLabels.procurement}</MenuItem>
-                      <MenuItem value="volunteers">{accountingStatusLabels.volunteers}</MenuItem>
-                    </Select>
-                  </FormControl>
-                  {kind === "component" && (
+                {kind !== "unit" &&
+                  kind !== "stack" &&
+                  kind !== "workType" &&
+                  kind !== "category" &&
+                  kind !== "firmwareVersion" &&
+                  (kind === "component" && activeCategories.length > 0 ? (
                     <FormControl fullWidth>
-                      <InputLabel id="tracking-mode-label">Спосіб обліку</InputLabel>
+                      <InputLabel id="component-category-label">
+                        Категорія
+                      </InputLabel>
                       <Select
-                        labelId="tracking-mode-label"
-                        value={draft.trackingMode}
-                        label="Спосіб обліку"
+                        labelId="component-category-label"
+                        value={draft.category}
+                        label="Категорія"
                         onChange={(event) =>
-                          setDraft({
-                            ...draft,
-                            trackingMode: event.target.value as "serialized" | "quantity",
-                          })
+                          setDraft({ ...draft, category: event.target.value })
                         }
                       >
-                        <MenuItem value="serialized">За серійним номером</MenuItem>
-                        <MenuItem value="quantity">Кількісний</MenuItem>
+                        <MenuItem value="">Без категорії</MenuItem>
+                        {activeCategories.map((category) => (
+                          <MenuItem key={category.id} value={category.name}>
+                            {category.name}
+                          </MenuItem>
+                        ))}
+                        {draft.category &&
+                          !activeCategories.some(
+                            (category) => category.name === draft.category,
+                          ) && (
+                            <MenuItem value={draft.category}>
+                              {draft.category}
+                            </MenuItem>
+                          )}
                       </Select>
                     </FormControl>
-                  )}
-                </Stack>
+                  ) : (
+                    <TextField
+                      label="Категорія"
+                      value={draft.category}
+                      onChange={(event) =>
+                        setDraft({ ...draft, category: event.target.value })
+                      }
+                      fullWidth
+                    />
+                  ))}
+              </Stack>
+
+              {kind === "component" && (
+                <FormControl fullWidth sx={{ maxWidth: 360 }}>
+                  <InputLabel id="tracking-mode-label">Спосіб обліку</InputLabel>
+                  <Select
+                    labelId="tracking-mode-label"
+                    value={draft.trackingMode}
+                    label="Спосіб обліку"
+                    onChange={(event) =>
+                      setDraft({
+                        ...draft,
+                        trackingMode: event.target.value as "serialized" | "quantity",
+                      })
+                    }
+                  >
+                    <MenuItem value="serialized">За серійним номером</MenuItem>
+                    <MenuItem value="quantity">Кількісний</MenuItem>
+                  </Select>
+                </FormControl>
               )}
 
               {kind === "stack" && (
@@ -533,11 +551,15 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
             <TableHead>
               <TableRow>
                 <TableCell>Назва</TableCell>
-                {kind !== "unit" && (
+                {kind !== "unit" &&
+                  kind !== "workType" &&
+                  kind !== "category" &&
+                  kind !== "firmwareVersion" && (
                   <>
-                    <TableCell>Номенклатурний код</TableCell>
+                    {kind !== "stack" && (
+                      <TableCell>Номенклатурний код</TableCell>
+                    )}
                     <TableCell>Категорія / модель</TableCell>
-                    <TableCell>Статус обліку</TableCell>
                   </>
                 )}
                 {canManage && <TableCell>Дії</TableCell>}
@@ -563,18 +585,18 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
                       </Typography>
                     )}
                   </TableCell>
-                  {kind !== "unit" && (
+                  {kind !== "unit" &&
+                    kind !== "workType" &&
+                    kind !== "category" &&
+                    kind !== "firmwareVersion" && (
                     <>
-                      <TableCell>{record.nomenclatureCode || "—"}</TableCell>
+                      {kind !== "stack" && (
+                        <TableCell>{record.nomenclatureCode || "—"}</TableCell>
+                      )}
                       <TableCell>
                         {record.kind === "stack"
                           ? modelNames.get(record.modelId ?? "") || "—"
                           : record.category || "—"}
-                      </TableCell>
-                      <TableCell>
-                        {record.accountingStatus
-                          ? accountingStatusLabels[record.accountingStatus]
-                          : "—"}
                       </TableCell>
                     </>
                   )}
@@ -604,7 +626,25 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
               {isLoading && (
                 <TableRow>
                   <TableCell
-                    colSpan={canManage ? (kind === "unit" ? 2 : 5) : kind === "unit" ? 1 : 4}
+                    colSpan={
+                      canManage
+                        ? kind === "unit" ||
+                          kind === "workType" ||
+                          kind === "category" ||
+                          kind === "firmwareVersion"
+                          ? 2
+                          : kind === "stack"
+                            ? 3
+                            : 4
+                        : kind === "unit" ||
+                            kind === "workType" ||
+                            kind === "category" ||
+                            kind === "firmwareVersion"
+                          ? 1
+                          : kind === "stack"
+                            ? 2
+                            : 3
+                    }
                     align="center"
                   >
                     Завантаження…

@@ -5,14 +5,6 @@ export type RequestStatus =
   | "completed"
   | "rejected";
 
-export type RequestTask = {
-  id: string;
-  label: string;
-  done: boolean;
-  completedByName: string | null;
-  completedAt: string | null;
-};
-
 export type UnitRequest = {
   id: string;
   unitId: string;
@@ -25,6 +17,5 @@ export type UnitRequest = {
   requestedDate: string;
   note: string;
   status: RequestStatus;
-  tasks: RequestTask[];
   createdByName: string;
 };

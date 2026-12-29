@@ -30,6 +30,8 @@ export type RepairPageData = {
   assets: InventoryAsset[];
   components: DictionaryRecord[];
   workTypes: DictionaryRecord[];
+  modules: DictionaryRecord[];
+  firmwareVersions: DictionaryRecord[];
   events: MaintenanceEvent[];
   installedComponents: InstalledComponent[];
 };
