@@ -33,6 +33,12 @@ function toBrigadeItem(
     nomenclatureCode: String(data.nomenclatureCode ?? ""),
     serialNumber: String(data.serialNumber ?? ""),
     type: String(data.type ?? ""),
+    quantity:
+      typeof data.quantity === "number" &&
+      Number.isFinite(data.quantity) &&
+      data.quantity > 0
+        ? data.quantity
+        : 1,
     unitOfMeasure: String(data.unitOfMeasure ?? "од."),
     unitName: String(data.unitName ?? ""),
     updatedAt: toIsoString(data.updatedAt),
