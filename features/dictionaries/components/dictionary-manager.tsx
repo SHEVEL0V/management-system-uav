@@ -45,7 +45,7 @@ const sectionLabels: Record<DictionarySection, string> = {
   unit: "Підрозділи",
   stack: "Стеки",
   workType: "Типи робіт",
-  category: "Модулі",
+  category: "Категорії",
   firmwareVersion: "Версії прошивок",
 };
 
@@ -324,11 +324,11 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
               <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
                 {section === "equipment" && (
                   <FormControl sx={{ minWidth: 220 }} disabled={Boolean(editingId)}>
-                    <InputLabel id="equipment-kind-label">Тип обладнання</InputLabel>
+                    <InputLabel id="equipment-kind-label">Тип майна</InputLabel>
                     <Select
                       labelId="equipment-kind-label"
                       value={equipmentKind}
-                      label="Тип обладнання"
+                      label="Тип майна"
                       onChange={(event) =>
                         setEquipmentKind(event.target.value as "component" | "uavModel")
                       }
@@ -345,7 +345,7 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
                       : kind === "workType"
                         ? "Назва роботи"
                         : kind === "category"
-                          ? "Назва категорії (наприклад: VTX, VRX, FC)"
+                          ? "Назва категорії (наприклад: FPV, Heavy Bomber, VTX, FC)"
                           : kind === "firmwareVersion"
                             ? "Версія прошивки (наприклад: ELRS 3.4.3)"
                             : "Назва"
@@ -360,7 +360,7 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
                   kind !== "workType" &&
                   kind !== "category" &&
                   kind !== "firmwareVersion" &&
-                  (kind === "component" && activeCategories.length > 0 ? (
+                  (section === "equipment" && activeCategories.length > 0 ? (
                     <FormControl fullWidth>
                       <InputLabel id="component-category-label">Категорія</InputLabel>
                       <Select
@@ -394,11 +394,11 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
               {section === "equipment" && (
                 <Stack direction={{ xs: "column", md: "row" }} spacing={2}>
                   <FormControl fullWidth>
-                    <InputLabel id="equipment-accounting-label">Тип обліку</InputLabel>
+                    <InputLabel id="equipment-accounting-label">Джерело обліку</InputLabel>
                     <Select
                       labelId="equipment-accounting-label"
                       value={draft.accountingStatus}
-                      label="Тип обліку"
+                      label="Джерело обліку"
                       onChange={(event) =>
                         setDraft({
                           ...draft,
@@ -412,11 +412,11 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
                   </FormControl>
                   {kind === "component" && (
                     <FormControl fullWidth>
-                      <InputLabel id="tracking-mode-label">Спосіб обліку</InputLabel>
+                      <InputLabel id="tracking-mode-label">Формат обліку</InputLabel>
                       <Select
                         labelId="tracking-mode-label"
                         value={draft.trackingMode}
-                        label="Спосіб обліку"
+                        label="Формат обліку"
                         onChange={(event) =>
                           setDraft({
                             ...draft,
@@ -586,7 +586,7 @@ export default function DictionaryManager({ canManage }: { canManage: boolean })
               <TableRow>
                 {section === "equipment" && <TableCell>Тип</TableCell>}
                 <TableCell>Назва</TableCell>
-                {section === "equipment" && <TableCell>Облік</TableCell>}
+                {section === "equipment" && <TableCell>Джерело обліку</TableCell>}
                 {kind !== "unit" &&
                   kind !== "workType" &&
                   kind !== "category" &&

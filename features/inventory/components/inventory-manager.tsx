@@ -90,9 +90,9 @@ const stateLabels = {
 };
 
 const movementActionLabels: Record<string, string> = {
-  receive: "Прийом",
+  receive: "Прийом на склад",
   return: "Повернення",
-  issue: "Видача",
+  issue: "Видача підрозділу",
   install: "Встановлення",
   remove: "Зняття",
   reconcile: "Розподіл",
@@ -994,7 +994,7 @@ export default function InventoryManager({
                     {brigadeNotFound && (
                       <Alert severity="info">
                         Не знайдено в базі бригади — оберіть обладнання зі
-                        словника нижче. Тип обліку підтягнеться автоматично.
+                        словника нижче. Джерело обліку підтягнеться автоматично.
                       </Alert>
                     )}
                   </Stack>
@@ -1188,7 +1188,7 @@ export default function InventoryManager({
                     {action === "receive" && receiveMode === "new" ? (
                       <TextField
                         fullWidth
-                        label="Тип обліку (зі словника)"
+                        label="Джерело обліку (зі словника)"
                         value={
                           selectedItem?.accountingStatus
                             ? accountingStatusLabels[
@@ -1202,12 +1202,12 @@ export default function InventoryManager({
                       (action === "receive" || !isSerialized) && (
                         <FormControl fullWidth>
                           <InputLabel id="accounting-source-label">
-                            Джерело / облік
+                            Джерело обліку
                           </InputLabel>
                           <Select
                             labelId="accounting-source-label"
                             value={accountingStatus}
-                            label="Джерело / облік"
+                            label="Джерело обліку"
                             onChange={(event) =>
                               setAccountingStatus(
                                 event.target.value as AccountingStatus,
@@ -1280,8 +1280,8 @@ export default function InventoryManager({
                       : action === "receive"
                         ? receiveMode === "return"
                           ? "Повернути на склад"
-                          : "Прийняти"
-                        : "Видати"}
+                          : "Прийняти на склад"
+                        : "Видати підрозділу"}
                   </Button>
                 </>
               )}
@@ -1310,7 +1310,7 @@ export default function InventoryManager({
             />
             <Tab
               value="brigade"
-              label={`Склад бригади (${brigadeItems.length})`}
+              label={`База бригади (${brigadeItems.length})`}
             />
             <Tab
               value="movements"
@@ -1460,12 +1460,12 @@ export default function InventoryManager({
                   </FormControl>
                   <FormControl size="small" fullWidth>
                     <InputLabel id="stock-accounting-filter-label">
-                      Облік
+                      Джерело обліку
                     </InputLabel>
                     <Select
                       labelId="stock-accounting-filter-label"
                       value={stockAccountingFilter}
-                      label="Облік"
+                      label="Джерело обліку"
                       onChange={(event) =>
                         setStockAccountingFilter(
                           event.target.value as "all" | AccountingStatus,
@@ -1510,12 +1510,12 @@ export default function InventoryManager({
                 <Table size="small" stickyHeader>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Тип</TableCell>
-                      <TableCell>Формат</TableCell>
+                      <TableCell>Тип майна</TableCell>
+                      <TableCell>Формат обліку</TableCell>
                       <TableCell>Номенклатура</TableCell>
                       <TableCell>СН / Кількість</TableCell>
                       <TableCell>Стан</TableCell>
-                      <TableCell>Облік</TableCell>
+                      <TableCell>Джерело обліку</TableCell>
                       <TableCell>Підрозділ / БпЛА</TableCell>
                       <TableCell>Дата надходження</TableCell>
                     </TableRow>
@@ -1826,8 +1826,8 @@ export default function InventoryManager({
                       <TableCell>Дата</TableCell>
                       <TableCell>Назва</TableCell>
                       <TableCell>Номенклатурний код</TableCell>
-                      <TableCell>Серійний номер</TableCell>
-                      <TableCell>Тип</TableCell>
+                      <TableCell>Серійний номер (Інв. №)</TableCell>
+                      <TableCell>Тип (з реєстру)</TableCell>
                       <TableCell>Кількість</TableCell>
                       <TableCell>Од.</TableCell>
                       <TableCell>Підрозділ</TableCell>

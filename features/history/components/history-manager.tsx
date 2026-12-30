@@ -191,11 +191,11 @@ export default function HistoryManager() {
               </Select>
             </FormControl>
             <FormControl fullWidth size="small">
-              <InputLabel id="history-accounting-label">Облік</InputLabel>
+              <InputLabel id="history-accounting-label">Джерело обліку</InputLabel>
               <Select
                 labelId="history-accounting-label"
                 value={accountingFilter}
-                label="Облік"
+                label="Джерело обліку"
                 onChange={(event) =>
                   setAccountingFilter(
                     event.target.value as "" | AccountingStatus,
@@ -263,7 +263,7 @@ export default function HistoryManager() {
               <TableCell>Операція</TableCell>
               <TableCell>Об’єкт</TableCell>
               <TableCell>Підрозділ</TableCell>
-              <TableCell>Облік</TableCell>
+              <TableCell>Джерело обліку</TableCell>
               <TableCell>Деталі</TableCell>
               <TableCell>Позивний</TableCell>
             </TableRow>

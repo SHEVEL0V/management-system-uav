@@ -765,12 +765,12 @@ export default function RepairsManager({
                     <Stack spacing={1.5}>
                       <FormControl fullWidth>
                         <InputLabel id="repair-accounting-label">
-                          Облік / джерело
+                          Джерело обліку
                         </InputLabel>
                         <Select
                           labelId="repair-accounting-label"
                           value={accountingStatus}
-                          label="Облік / джерело"
+                          label="Джерело обліку"
                           onChange={(event) =>
                             setAccountingStatus(
                               event.target.value as AccountingStatus,
@@ -1065,7 +1065,7 @@ export default function RepairsManager({
                 <TableCell>Подія</TableCell>
                 <TableCell>Деталі</TableCell>
                 <TableCell>Виконавець (позивний)</TableCell>
-                <TableCell>Облік</TableCell>
+                <TableCell>Джерело обліку</TableCell>
               </TableRow>
             </TableHead>
             <TableBody>
