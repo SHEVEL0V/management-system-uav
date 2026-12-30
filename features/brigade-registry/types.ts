@@ -5,6 +5,7 @@ export type BrigadeRegistryItem = {
   nomenclatureCode: string;
   serialNumber: string;
   type: string;
+  quantity: number;
   unitOfMeasure: string;
   unitName: string;
   updatedAt: string | null;
