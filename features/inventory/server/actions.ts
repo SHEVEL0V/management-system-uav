@@ -52,6 +52,13 @@ function toInventoryAsset(
     kind: data.kind as InventoryKind,
     itemId: String(data.itemId ?? ""),
     itemName: String(data.itemName ?? ""),
+    ...(typeof data.nomenclatureCode === "string"
+      ? { nomenclatureCode: data.nomenclatureCode }
+      : {}),
+    ...(typeof data.itemType === "string" ? { itemType: data.itemType } : {}),
+    ...(typeof data.unitOfMeasure === "string"
+      ? { unitOfMeasure: data.unitOfMeasure }
+      : {}),
     serialNumber: String(data.serialNumber ?? ""),
     accountingStatus:
       normalizeAccountingStatus(data.accountingStatus) ?? "brigade",
@@ -153,11 +160,24 @@ async function loadInventory() {
         unitName: String(document.get("unitName") ?? ""),
         componentId: String(document.get("componentId") ?? ""),
         componentName: String(document.get("componentName") ?? ""),
+        nomenclatureCode:
+          typeof document.get("nomenclatureCode") === "string"
+            ? String(document.get("nomenclatureCode"))
+            : "",
+        itemType:
+          typeof document.get("itemType") === "string"
+            ? String(document.get("itemType"))
+            : "",
+        unitOfMeasure:
+          typeof document.get("unitOfMeasure") === "string"
+            ? String(document.get("unitOfMeasure"))
+            : "од.",
         accountingStatus:
           normalizeAccountingStatus(document.get("accountingStatus")) ??
           "brigade",
         quantity: Number(document.get("quantity") ?? 0),
         warehouseQuantity: Number(document.get("warehouseQuantity") ?? 0),
+        updatedAt: toIsoString(document.get("updatedAt")),
       }),
     ),
     movements: movementsSnapshot.docs.map(

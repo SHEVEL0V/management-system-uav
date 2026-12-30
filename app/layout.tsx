@@ -4,7 +4,7 @@ import "./globals.css";
 import AppProviders from "@/features/shared/providers";
 
 export const metadata: Metadata = {
-  title: "AEROSYS — облік і ремонт БпЛА",
+  title: "UAV — облік і ремонт БпЛА",
   description:
     "Система обліку, технічного обслуговування та ремонту безпілотників.",
 };

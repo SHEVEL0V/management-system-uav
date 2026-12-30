@@ -8,6 +8,9 @@ export type InventoryAsset = {
   kind: InventoryKind;
   itemId: string;
   itemName: string;
+  nomenclatureCode?: string;
+  itemType?: string;
+  unitOfMeasure?: string;
   serialNumber: string;
   accountingStatus: AccountingStatus;
   state: InventoryState;
@@ -35,9 +38,13 @@ export type UnitStockBalance = {
   unitName: string;
   componentId: string;
   componentName: string;
+  nomenclatureCode?: string;
+  itemType?: string;
+  unitOfMeasure?: string;
   accountingStatus: AccountingStatus;
   quantity: number;
   warehouseQuantity: number;
+  updatedAt?: string | null;
 };
 
 export type StockMovementSummary = {

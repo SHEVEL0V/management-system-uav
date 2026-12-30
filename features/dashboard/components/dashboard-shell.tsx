@@ -196,13 +196,13 @@ function Sidebar({
           <Typography
             sx={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.14em" }}
           >
-            AEROSYS
+            UAV
           </Typography>
           <Typography
             color="text.secondary"
             sx={{ mt: 0.25, fontSize: 9, letterSpacing: "0.12em" }}
           >
-            FLEET OPERATIONS
+            MANAGEMENT SYSTEM
           </Typography>
         </Box>
       </Box>
@@ -389,7 +389,7 @@ export default function DashboardShell({
                 color="text.secondary"
                 sx={{ fontSize: 12, display: { xs: "none", sm: "block" } }}
               >
-                AEROSYS
+                UAV
               </Typography>
               <Typography
                 color="text.secondary"

@@ -284,24 +284,26 @@ export default function UsersManager({
         py: { xs: 3, md: 4.5 },
       }}
     >
-      <Typography
-        color="primary.main"
-        sx={{ mb: 1, fontSize: 10, fontWeight: 750, letterSpacing: "0.14em" }}
-      >
-        КЕРУВАННЯ ДОСТУПОМ
-      </Typography>
-      <Typography
-        component="h1"
-        sx={{ fontSize: { xs: 30, md: 36 }, fontWeight: 750 }}
-      >
-        Користувачі
-      </Typography>
-      <Typography color="text.secondary" sx={{ mt: 1, mb: 3, fontSize: 14 }}>
-        Адміністратор керує правами; оператор редагує БпЛА,
-        ремонти та заявки; переглядач має лише читання цих розділів. Акаунти без
-        ролі не мають доступу до dashboard. Доступ до розділів можна обмежити
-        окремо для інших користувачів у межах їхніх ролей.
-      </Typography>
+      <Box sx={{ display: { xs: "none", md: "block" } }}>
+        <Typography
+          color="primary.main"
+          sx={{ mb: 1, fontSize: 10, fontWeight: 750, letterSpacing: "0.14em" }}
+        >
+          КЕРУВАННЯ ДОСТУПОМ
+        </Typography>
+        <Typography
+          component="h1"
+          sx={{ fontSize: { xs: 30, md: 36 }, fontWeight: 750 }}
+        >
+          Користувачі
+        </Typography>
+        <Typography color="text.secondary" sx={{ mt: 1, mb: 3, fontSize: 14 }}>
+          Адміністратор керує правами; оператор редагує БпЛА,
+          ремонти та заявки; переглядач має лише читання цих розділів. Акаунти без
+          ролі не мають доступу до dashboard. Доступ до розділів можна обмежити
+          окремо для інших користувачів у межах їхніх ролей.
+        </Typography>
+      </Box>
 
       <Stack spacing={2}>
         {errorMessage && (

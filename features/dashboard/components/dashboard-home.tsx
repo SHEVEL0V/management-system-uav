@@ -64,7 +64,7 @@ export default async function DashboardPage() {
           mb: { xs: 2.5, md: 3 },
         }}
       >
-        <Box>
+        <Box sx={{ display: { xs: "none", md: "block" } }}>
           <Typography
             color="primary.main"
             sx={{ mb: 1, fontSize: 10, fontWeight: 750, letterSpacing: "0.14em" }}

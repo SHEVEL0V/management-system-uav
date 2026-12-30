@@ -235,7 +235,7 @@ export default function LoginForm() {
             <Typography
               sx={{ fontSize: 13, fontWeight: 800, letterSpacing: "0.12em" }}
             >
-              AEROSYS
+              UAV
             </Typography>
           </Box>
 
@@ -523,7 +523,7 @@ export default function LoginForm() {
           align="center"
           sx={{ py: 2.5, fontSize: 12 }}
         >
-          AEROSYS · Система обліку БпЛА
+          UAV · Система обліку БпЛА
         </Typography>
       </Container>
     </Box>
