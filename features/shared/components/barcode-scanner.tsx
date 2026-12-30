@@ -9,8 +9,22 @@ import {
   DialogActions,
   DialogContent,
   DialogTitle,
+  Slider,
   Stack,
+  Typography,
 } from "@mui/material";
+
+type ExtendedCapabilities = MediaTrackCapabilities & {
+  focusMode?: string[];
+  torch?: boolean;
+  zoom?: { min: number; max: number; step?: number };
+};
+
+type ExtendedConstraintSet = MediaTrackConstraintSet & {
+  focusMode?: string;
+  torch?: boolean;
+  zoom?: number;
+};
 
 let readerConfigured = false;
 
@@ -35,7 +49,18 @@ export default function BarcodeScanner({
 }) {
   const [open, setOpen] = useState(false);
   const [errorMessage, setErrorMessage] = useState("");
+  const [focusMessage, setFocusMessage] = useState("");
   const [videoMounted, setVideoMounted] = useState(false);
+  const [restartKey, setRestartKey] = useState(0);
+  const [showSettings, setShowSettings] = useState(false);
+  const [torchSupported, setTorchSupported] = useState(false);
+  const [torchEnabled, setTorchEnabled] = useState(false);
+  const [zoomRange, setZoomRange] = useState<{
+    min: number;
+    max: number;
+    step: number;
+  } | null>(null);
+  const [zoomValue, setZoomValue] = useState(1);
   const videoRef = useRef<HTMLVideoElement | null>(null);
   const onDetectedRef = useRef(onDetected);
   const fileInputRef = useRef<HTMLInputElement>(null);
@@ -47,6 +72,78 @@ export default function BarcodeScanner({
     videoRef.current = node;
     setVideoMounted(node !== null);
   };
+
+  function getVideoTrack(): MediaStreamTrack | null {
+    return streamRef.current?.getVideoTracks()[0] ?? null;
+  }
+
+  async function applyTrackFocus(track: MediaStreamTrack) {
+    if (typeof track.getCapabilities !== "function") return false;
+    const caps = track.getCapabilities() as ExtendedCapabilities;
+    const modes = caps.focusMode ?? [];
+    if (modes.includes("single-shot")) {
+      try {
+        await track.applyConstraints({
+          advanced: [{ focusMode: "single-shot" } as ExtendedConstraintSet],
+        });
+      } catch {
+        // Ignore unsupported single-shot constraint
+      }
+    }
+    if (modes.includes("continuous")) {
+      try {
+        await track.applyConstraints({
+          advanced: [{ focusMode: "continuous" } as ExtendedConstraintSet],
+        });
+        return true;
+      } catch {
+        // Ignore unsupported continuous constraint
+      }
+    }
+    return modes.includes("single-shot");
+  }
+
+  async function handleRefocus() {
+    setFocusMessage("");
+    const track = getVideoTrack();
+    if (!track) return;
+    const applied = await applyTrackFocus(track);
+    if (applied) {
+      setFocusMessage("Фокус оновлено.");
+      window.setTimeout(() => setFocusMessage(""), 1500);
+      return;
+    }
+    // Fallback for browsers (e.g. iOS Safari) without focusMode API
+    setFocusMessage("Перезапуск камери для фокусування…");
+    setRestartKey((current) => current + 1);
+  }
+
+  async function handleToggleTorch() {
+    const track = getVideoTrack();
+    if (!track) return;
+    const next = !torchEnabled;
+    try {
+      await track.applyConstraints({
+        advanced: [{ torch: next } as ExtendedConstraintSet],
+      });
+      setTorchEnabled(next);
+    } catch {
+      setErrorMessage("Не вдалося перемкнути ліхтарик.");
+    }
+  }
+
+  async function handleZoomChange(nextZoom: number) {
+    setZoomValue(nextZoom);
+    const track = getVideoTrack();
+    if (!track) return;
+    try {
+      await track.applyConstraints({
+        advanced: [{ zoom: nextZoom } as ExtendedConstraintSet],
+      });
+    } catch {
+      // Ignore zoom errors on unsupported devices
+    }
+  }
 
   useEffect(() => {
     onDetectedRef.current = onDetected;
@@ -108,6 +205,43 @@ export default function BarcodeScanner({
           return;
         }
         streamRef.current = stream;
+        const track = stream.getVideoTracks()[0];
+        if (track && typeof track.getCapabilities === "function") {
+          const caps = track.getCapabilities() as ExtendedCapabilities;
+          setTorchSupported(caps.torch === true);
+          setTorchEnabled(false);
+          if (caps.zoom && caps.zoom.max > caps.zoom.min) {
+            setZoomRange({
+              min: caps.zoom.min,
+              max: caps.zoom.max,
+              step: caps.zoom.step ?? 0.1,
+            });
+            const settings = track.getSettings() as MediaTrackSettings & {
+              zoom?: number;
+            };
+            setZoomValue(
+              typeof settings.zoom === "number"
+                ? settings.zoom
+                : caps.zoom.min,
+            );
+          } else {
+            setZoomRange(null);
+          }
+          if (caps.focusMode?.includes("continuous")) {
+            void track
+              .applyConstraints({
+                advanced: [
+                  { focusMode: "continuous" } as ExtendedConstraintSet,
+                ],
+              })
+              .catch(() => undefined);
+          }
+        } else {
+          setTorchSupported(false);
+          setTorchEnabled(false);
+          setZoomRange(null);
+        }
+        setFocusMessage("");
         activeVideo.muted = true;
         activeVideo.playsInline = true;
         activeVideo.setAttribute("playsinline", "true");
@@ -211,7 +345,7 @@ export default function BarcodeScanner({
       video.pause();
       video.srcObject = null;
     };
-  }, [open, videoMounted]);
+  }, [open, videoMounted, restartKey]);
 
   async function scanPhoto(file: File) {
     setErrorMessage("");
@@ -263,12 +397,14 @@ export default function BarcodeScanner({
             </Alert>
           )}
           <Box
+            onClick={() => void handleRefocus()}
             sx={{
               width: "100%",
               minHeight: 260,
               borderRadius: 2,
               overflow: "hidden",
               bgcolor: "common.black",
+              cursor: "pointer",
             }}
           >
             <video
@@ -284,10 +420,40 @@ export default function BarcodeScanner({
               }}
             />
           </Box>
-          <Stack direction="row" spacing={1} sx={{ mt: 2 }}>
+          {focusMessage && (
+            <Typography
+              variant="caption"
+              color="text.secondary"
+              sx={{ display: "block", mt: 1 }}
+            >
+              {focusMessage}
+            </Typography>
+          )}
+          <Stack
+            direction="row"
+            spacing={1}
+            sx={{ mt: 2, flexWrap: "wrap", rowGap: 1 }}
+          >
+            <Button
+              type="button"
+              variant="outlined"
+              size="small"
+              onClick={() => void handleRefocus()}
+            >
+              Оновити фокус
+            </Button>
             <Button
               type="button"
               variant="text"
+              size="small"
+              onClick={() => setShowSettings((current) => !current)}
+            >
+              {showSettings ? "Сховати налаштування" : "Налаштування"}
+            </Button>
+            <Button
+              type="button"
+              variant="text"
+              size="small"
               onClick={() => fileInputRef.current?.click()}
             >
               Сканувати з фото
@@ -305,6 +471,59 @@ export default function BarcodeScanner({
               }}
             />
           </Stack>
+          {showSettings && (
+            <Stack spacing={1.5} sx={{ mt: 2 }}>
+              <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
+                <Button
+                  type="button"
+                  size="small"
+                  variant="outlined"
+                  onClick={() => {
+                    setFocusMessage("Перезапуск камери…");
+                    setRestartKey((current) => current + 1);
+                  }}
+                >
+                  Перезапустити камеру
+                </Button>
+                {torchSupported && (
+                  <Button
+                    type="button"
+                    size="small"
+                    variant={torchEnabled ? "contained" : "outlined"}
+                    onClick={() => void handleToggleTorch()}
+                  >
+                    {torchEnabled ? "Вимкнути ліхтарик" : "Увімкнути ліхтарик"}
+                  </Button>
+                )}
+              </Stack>
+              {zoomRange && (
+                <Box sx={{ px: 1 }}>
+                  <Typography variant="caption" color="text.secondary">
+                    Зум: {zoomValue.toFixed(1)}×
+                  </Typography>
+                  <Slider
+                    size="small"
+                    min={zoomRange.min}
+                    max={zoomRange.max}
+                    step={zoomRange.step}
+                    value={zoomValue}
+                    onChange={(_event, value) => {
+                      if (typeof value === "number") {
+                        void handleZoomChange(value);
+                      }
+                    }}
+                  />
+                </Box>
+              )}
+              {!torchSupported && !zoomRange && (
+                <Typography variant="caption" color="text.secondary">
+                  Цей браузер не підтримує ручне керування ліхтариком чи зумом.
+                  Торкніться зображення або натисніть «Перезапустити камеру»,
+                  щоб оновити фокус.
+                </Typography>
+              )}
+            </Stack>
+          )}
         </DialogContent>
         <DialogActions>
           <Button onClick={() => setOpen(false)}>Закрити</Button>
