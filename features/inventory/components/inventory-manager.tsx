@@ -111,6 +111,20 @@ function formatDate(value: string | null | undefined): string {
   });
 }
 
+function splitScannedCodes(raw: string): string[] {
+  const seen = new Set<string>();
+  const result: string[] = [];
+  for (const part of raw.split(/[\s,;]+/)) {
+    const trimmed = part.trim();
+    if (!trimmed) continue;
+    const key = trimmed.toLocaleLowerCase("uk");
+    if (seen.has(key)) continue;
+    seen.add(key);
+    result.push(trimmed);
+  }
+  return result;
+}
+
 export default function InventoryManager({
   canManage,
 }: {
@@ -244,37 +258,72 @@ export default function InventoryManager({
     setSerialInput("");
   }
 
-  function appendScannedSerial(serial: string) {
-    setSerialInput((current) =>
-      current.trim() ? `${current.trim()}\n${serial}` : serial,
-    );
+  function appendScannedSerial(raw: string) {
+    const scanned = splitScannedCodes(raw);
+    if (scanned.length === 0) return;
+    setSerialInput((current) => {
+      const existing = current
+        .split(/\r?\n/)
+        .map((line) => line.trim())
+        .filter(Boolean);
+      const seen = new Set(existing.map((line) => line.toLocaleLowerCase("uk")));
+      const next = [...existing];
+      for (const serial of scanned) {
+        const key = serial.toLocaleLowerCase("uk");
+        if (!seen.has(key)) {
+          seen.add(key);
+          next.push(serial);
+        }
+      }
+      return next.join("\n");
+    });
   }
 
   function addSerialToIssueQueue(codeOverride?: string) {
-    const serial = (codeOverride ?? issueSerialQuery).trim();
-    if (!serial) return;
+    const raw = (codeOverride ?? issueSerialQuery).trim();
+    if (!raw) return;
     if (codeOverride !== undefined) setIssueSerialQuery("");
     setIssueError("");
-    const normalized = serial.toLocaleLowerCase("uk");
-    const asset = inventory.assets.find(
-      (item) =>
-        item.serialNumber.trim().toLocaleLowerCase("uk") === normalized,
-    );
-    if (!asset) {
-      setIssueError(`Серійний номер «${serial}» не знайдено в базі майстерні.`);
-      return;
-    }
-    if (asset.state !== "stock") {
-      setIssueError(
-        `Серійний номер «${serial}» зараз не на складі (${stateLabels[asset.state]}).`,
+
+    const codes = splitScannedCodes(raw);
+    if (codes.length === 0) return;
+
+    const toAdd: InventoryAsset[] = [];
+    const errors: string[] = [];
+    const queuedIds = new Set(issueQueue.map((item) => item.id));
+
+    for (const serial of codes) {
+      const normalized = serial.toLocaleLowerCase("uk");
+      const asset = inventory.assets.find(
+        (item) =>
+          item.serialNumber.trim().toLocaleLowerCase("uk") === normalized,
       );
-      return;
+      if (!asset) {
+        errors.push(`«${serial}» не знайдено`);
+        continue;
+      }
+      if (asset.state !== "stock") {
+        errors.push(`«${serial}» не на складі (${stateLabels[asset.state]})`);
+        continue;
+      }
+      if (queuedIds.has(asset.id)) {
+        errors.push(`«${serial}» уже в списку`);
+        continue;
+      }
+      queuedIds.add(asset.id);
+      toAdd.push(asset);
     }
-    if (issueQueue.some((item) => item.id === asset.id)) {
-      setIssueError(`Серійний номер «${serial}» уже додано до списку видачі.`);
-      return;
+
+    if (toAdd.length > 0) {
+      setIssueQueue((current) => [...current, ...toAdd]);
     }
-    setIssueQueue((current) => [...current, asset]);
+    if (errors.length > 0) {
+      setIssueError(
+        codes.length === 1
+          ? `Серійний номер ${errors[0]}.`
+          : `Пропущено (${errors.length}): ${errors.join(", ")}.`,
+      );
+    }
     setIssueSerialQuery("");
   }
 
@@ -316,57 +365,127 @@ export default function InventoryManager({
     setBrigadeError("");
     setErrorMessage("");
     try {
-      const result = await lookupBrigadeRegistry(query);
-      if ("error" in result) throw new Error(result.error);
-      if (!result.item) {
-        setBrigadeNotFound(true);
-        setAccountingStatus("volunteers");
-        if (codeOverride !== undefined) setBrigadeQuery(query);
-        return;
-      }
-      const matched = result.item;
-      const normalizedName = matched.name.trim().toLocaleLowerCase("uk");
-      const normalizedSerial = matched.serialNumber.trim().toLocaleLowerCase("uk");
-      if (
-        brigadeQueue.some(
-          (item) =>
-            item.entry.id === matched.id ||
-            (normalizedSerial &&
-              item.entry.name.trim().toLocaleLowerCase("uk") === normalizedName &&
-              item.entry.serialNumber.trim().toLocaleLowerCase("uk") ===
-                normalizedSerial),
-        )
-      ) {
-        setBrigadeError(
-          `Позицію «${matched.serialNumber || matched.name}» уже додано до пачки прийому.`,
-        );
-        setBrigadeQuery("");
-        return;
-      }
-      if (
-        receiveMode === "new" &&
-        normalizedSerial &&
-        inventory.assets.some(
-          (asset) =>
-            asset.itemName.trim().toLocaleLowerCase("uk") === normalizedName &&
-            asset.serialNumber.trim().toLocaleLowerCase("uk") ===
-              normalizedSerial,
-        )
-      ) {
-        setBrigadeError(
-          `Дубль: «${matched.name}» з СН «${matched.serialNumber}» уже прийнято на склад.`,
-        );
-        setBrigadeQuery("");
-        return;
-      }
-      setBrigadeQueue((current) => [
-        ...current,
-        {
+      const normalizedQuery = query.toLocaleLowerCase("uk");
+      const tokens = splitScannedCodes(query);
+      const exactFullMatch =
+        tokens.length > 1
+          ? brigadeItems.find((item) => {
+              const sn = item.serialNumber.trim().toLocaleLowerCase("uk");
+              const nc = item.nomenclatureCode.trim().toLocaleLowerCase("uk");
+              return (
+                (sn && sn === normalizedQuery) ||
+                (nc && nc === normalizedQuery)
+              );
+            })
+          : undefined;
+
+      const lookupQueries =
+        tokens.length > 1 && !exactFullMatch ? tokens : [query];
+      const isBatchScan = lookupQueries.length > 1;
+
+      const matchedResults = await Promise.all(
+        lookupQueries.map(async (q) => {
+          const norm = q.toLocaleLowerCase("uk");
+          const localMatch = brigadeItems.find((item) => {
+            const sn = item.serialNumber.trim().toLocaleLowerCase("uk");
+            const nc = item.nomenclatureCode.trim().toLocaleLowerCase("uk");
+            return (sn && sn === norm) || (nc && nc === norm);
+          });
+          if (localMatch) return { query: q, item: localMatch };
+          const result = await lookupBrigadeRegistry(q);
+          if ("error" in result) throw new Error(result.error);
+          return { query: q, item: result.item };
+        }),
+      );
+
+      const toAdd: BrigadeReceiveQueueItem[] = [];
+      const errors: string[] = [];
+      const queuedIds = new Set(brigadeQueue.map((item) => item.entry.id));
+      const queuedKeys = new Set(
+        brigadeQueue
+          .filter((item) => item.entry.serialNumber.trim())
+          .map(
+            (item) =>
+              `${item.entry.name.trim().toLocaleLowerCase("uk")}\0${item.entry.serialNumber.trim().toLocaleLowerCase("uk")}`,
+          ),
+      );
+      let foundAny = false;
+
+      for (const { query: q, item: matched } of matchedResults) {
+        if (!matched) {
+          errors.push(`«${q}» не знайдено`);
+          continue;
+        }
+        foundAny = true;
+        const normalizedName = matched.name.trim().toLocaleLowerCase("uk");
+        const normalizedSerial = matched.serialNumber
+          .trim()
+          .toLocaleLowerCase("uk");
+        const nameSerialKey = `${normalizedName}\0${normalizedSerial}`;
+
+        if (
+          queuedIds.has(matched.id) ||
+          (normalizedSerial && queuedKeys.has(nameSerialKey))
+        ) {
+          errors.push(
+            isBatchScan
+              ? `«${matched.serialNumber || matched.name}» уже в пачці`
+              : `Позицію «${matched.serialNumber || matched.name}» уже додано до пачки прийому`,
+          );
+          continue;
+        }
+        if (
+          receiveMode === "new" &&
+          normalizedSerial &&
+          inventory.assets.some(
+            (asset) =>
+              asset.itemName.trim().toLocaleLowerCase("uk") ===
+                normalizedName &&
+              asset.serialNumber.trim().toLocaleLowerCase("uk") ===
+                normalizedSerial,
+          )
+        ) {
+          errors.push(
+            isBatchScan
+              ? `«${matched.serialNumber}» уже на складі`
+              : `Дубль: «${matched.name}» з СН «${matched.serialNumber}» уже прийнято на склад`,
+          );
+          continue;
+        }
+        queuedIds.add(matched.id);
+        if (normalizedSerial) queuedKeys.add(nameSerialKey);
+        toAdd.push({
           entry: matched,
           kind: guessInventoryKind(matched),
           quantity: matched.serialNumber ? 1 : matched.quantity || 1,
-        },
-      ]);
+        });
+      }
+
+      if (toAdd.length > 0) {
+        setBrigadeQueue((current) => [...current, ...toAdd]);
+      }
+
+      if (!foundAny) {
+        setBrigadeNotFound(true);
+        setAccountingStatus("volunteers");
+        if (codeOverride !== undefined && !isBatchScan) {
+          setBrigadeQuery(query);
+        }
+        if (isBatchScan && errors.length > 0) {
+          setBrigadeError(
+            `Не знайдено в базі бригади (${errors.length}): ${errors.join(", ")}.`,
+          );
+        }
+        return;
+      }
+
+      if (errors.length > 0) {
+        setBrigadeError(
+          isBatchScan
+            ? `Пропущено (${errors.length}): ${errors.join(", ")}.`
+            : `${errors[0]}.`,
+        );
+      }
       setBrigadeQuery("");
     } catch (error) {
       setErrorMessage(
@@ -716,21 +835,23 @@ export default function InventoryManager({
         py: { xs: 2, md: 4.5 },
       }}
     >
-      <Typography
-        color="primary.main"
-        sx={{ mb: 1, fontSize: 10, fontWeight: 750, letterSpacing: "0.14em" }}
-      >
-        ОБЛІК МАЙНА
-      </Typography>
-      <Typography
-        component="h1"
-        sx={{ fontSize: { xs: 26, sm: 34 }, fontWeight: 750 }}
-      >
-        Склад
-      </Typography>
-      <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
-        Приймайте та видавайте серійне обладнання або кількісні комплектуючі.
-      </Typography>
+      <Box sx={{ display: { xs: "none", md: "block" } }}>
+        <Typography
+          color="primary.main"
+          sx={{ mb: 1, fontSize: 10, fontWeight: 750, letterSpacing: "0.14em" }}
+        >
+          ОБЛІК МАЙНА
+        </Typography>
+        <Typography
+          component="h1"
+          sx={{ fontSize: { xs: 26, sm: 34 }, fontWeight: 750 }}
+        >
+          Склад
+        </Typography>
+        <Typography color="text.secondary" sx={{ mt: 1, mb: 3 }}>
+          Приймайте та видавайте серійне обладнання або кількісні комплектуючі.
+        </Typography>
+      </Box>
 
       <Stack spacing={2.5}>
         {errorMessage && (
@@ -902,61 +1023,81 @@ export default function InventoryManager({
                               </Typography>
                             </Box>
                             <Stack
-                              direction="row"
+                              direction={{ xs: "column", sm: "row" }}
                               spacing={1}
-                              sx={{ alignItems: "center", flexShrink: 0 }}
+                              sx={{
+                                alignItems: { xs: "stretch", sm: "center" },
+                                flexShrink: 0,
+                              }}
                             >
                               <TextField
                                 size="small"
                                 label="Підрозділ"
                                 value={entry.unitName}
                                 slotProps={{ input: { readOnly: true } }}
-                                sx={{ minWidth: { xs: 160, sm: 220 } }}
+                                sx={{ minWidth: { sm: 220 } }}
                               />
-                              {!entry.serialNumber && (
-                                <TextField
-                                  size="small"
-                                  type="number"
-                                  label="Кількість"
-                                  value={qty}
-                                  disabled={isSaving}
-                                  onChange={(event) => {
-                                    const nextQty = Math.max(
-                                      1,
-                                      Math.min(
-                                        100000,
-                                        Number(event.target.value) || 1,
-                                      ),
-                                    );
-                                    setBrigadeQueue((current) =>
-                                      current.map((item) =>
-                                        item.entry.id === entry.id
-                                          ? { ...item, quantity: nextQty }
-                                          : item,
-                                      ),
-                                    );
-                                  }}
-                                  slotProps={{
-                                    htmlInput: { min: 1, max: 100000 },
-                                  }}
-                                  sx={{ width: 110 }}
-                                />
-                              )}
-                              <Button
-                                type="button"
-                                size="small"
-                                color="error"
-                                disabled={isSaving}
-                                onClick={() =>
-                                  setBrigadeQueue((current) =>
-                                    current.filter(
-                                      (item) => item.entry.id !== entry.id,
-                                    ),
-                                  )
-                                }
+                              <Stack
+                                direction="row"
+                                spacing={1}
+                                sx={{
+                                  alignItems: "center",
+                                  justifyContent: {
+                                    xs: "space-between",
+                                    sm: "flex-start",
+                                  },
+                                }}
                               >
-                                Прибрати
-                              </Button>
+                                {!entry.serialNumber && (
+                                  <TextField
+                                    size="small"
+                                    type="number"
+                                    label="Кількість"
+                                    value={qty}
+                                    disabled={isSaving}
+                                    onChange={(event) => {
+                                      const nextQty = Math.max(
+                                        1,
+                                        Math.min(
+                                          100000,
+                                          Number(event.target.value) || 1,
+                                        ),
+                                      );
+                                      setBrigadeQueue((current) =>
+                                        current.map((item) =>
+                                          item.entry.id === entry.id
+                                            ? { ...item, quantity: nextQty }
+                                            : item,
+                                        ),
+                                      );
+                                    }}
+                                    slotProps={{
+                                      htmlInput: { min: 1, max: 100000 },
+                                    }}
+                                    sx={{
+                                      minWidth: 128,
+                                      width: { xs: 140, sm: 128 },
+                                      flexShrink: 0,
+                                    }}
+                                  />
+                                )}
+                                <Button
+                                  type="button"
+                                  size="small"
+                                  color="error"
+                                  disabled={isSaving}
+                                  sx={{ flexShrink: 0 }}
+                                  onClick={() =>
+                                    setBrigadeQueue((current) =>
+                                      current.filter(
+                                        (item) => item.entry.id !== entry.id,
+                                      ),
+                                    )
+                                  }
+                                >
+                                  Прибрати
+                                </Button>
+                              </Stack>
                             </Stack>
                           </Stack>
                         ))}
@@ -1510,77 +1651,67 @@ export default function InventoryManager({
                 <Table size="small" stickyHeader>
                   <TableHead>
                     <TableRow>
-                      <TableCell>Тип майна</TableCell>
-                      <TableCell>Формат обліку</TableCell>
-                      <TableCell>Номенклатура</TableCell>
-                      <TableCell>СН / Кількість</TableCell>
-                      <TableCell>Стан</TableCell>
-                      <TableCell>Джерело обліку</TableCell>
-                      <TableCell>Підрозділ / БпЛА</TableCell>
-                      <TableCell>Дата надходження</TableCell>
+                      <TableCell>Дата</TableCell>
+                      <TableCell>Назва</TableCell>
+                      <TableCell>Номенклатурний код</TableCell>
+                      <TableCell>Серійний номер</TableCell>
+                      <TableCell>Тип</TableCell>
+                      <TableCell>К-сть</TableCell>
+                      <TableCell>Од.</TableCell>
+                      <TableCell>Підрозділ</TableCell>
+                      <TableCell>Облік</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
                     {stockTrackingFilter !== "quantity" &&
                       visibleAssets.map((asset) => (
                         <TableRow key={`asset-${asset.id}`}>
-                          <TableCell>
-                            {asset.kind === "uav" ? "БпЛА" : "Комплектуюча"}
-                          </TableCell>
-                          <TableCell>
-                            <Chip size="small" label="Серійний" />
-                          </TableCell>
+                          <TableCell>{formatDate(asset.receivedAt)}</TableCell>
                           <TableCell>{asset.itemName}</TableCell>
-                          <TableCell>{asset.serialNumber}</TableCell>
-                          <TableCell>{stateLabels[asset.state]}</TableCell>
+                          <TableCell>{asset.nomenclatureCode || "—"}</TableCell>
+                          <TableCell>{asset.serialNumber || "—"}</TableCell>
                           <TableCell>
-                            {accountingStatusLabels[asset.accountingStatus]}
+                            {asset.itemType ||
+                              (asset.kind === "uav" ? "БпЛА" : "Комплектуюча")}
                           </TableCell>
+                          <TableCell>1</TableCell>
+                          <TableCell>{asset.unitOfMeasure || "од."}</TableCell>
                           <TableCell>
                             {asset.assignedUnitName ||
                               asset.assignedUnitId ||
                               asset.assignedDroneId ||
                               "—"}
                           </TableCell>
-                          <TableCell>{formatDate(asset.receivedAt)}</TableCell>
+                          <TableCell>
+                            {accountingStatusLabels[asset.accountingStatus]}
+                          </TableCell>
                         </TableRow>
                       ))}
                     {stockTrackingFilter !== "serialized" &&
                       visibleUnitBalances.map((balance) => (
                         <TableRow key={`qty-${balance.id}`}>
-                          <TableCell>Комплектуюча</TableCell>
-                          <TableCell>
-                            <Chip
-                              size="small"
-                              variant="outlined"
-                              label="Кількісний"
-                            />
-                          </TableCell>
+                          <TableCell>{formatDate(balance.updatedAt)}</TableCell>
                           <TableCell>{balance.componentName}</TableCell>
                           <TableCell>
-                            Склад: {balance.warehouseQuantity} / Видано:{" "}
-                            {balance.quantity}
+                            {balance.nomenclatureCode || "—"}
                           </TableCell>
+                          <TableCell>—</TableCell>
                           <TableCell>
-                            {balance.warehouseQuantity > 0 &&
-                            balance.quantity > 0
-                              ? "Склад / Видано"
-                              : balance.warehouseQuantity > 0
-                                ? "На складі"
-                                : balance.quantity > 0
-                                  ? "Видано"
-                                  : "—"}
+                            {balance.itemType || "Комплектуюча"}
                           </TableCell>
+                          <TableCell>{balance.warehouseQuantity}</TableCell>
+                          <TableCell>
+                            {balance.unitOfMeasure || "од."}
+                          </TableCell>
+                          <TableCell>{balance.unitName || "—"}</TableCell>
                           <TableCell>
                             {accountingStatusLabels[balance.accountingStatus]}
                           </TableCell>
-                          <TableCell>{balance.unitName}</TableCell>
-                          <TableCell>—</TableCell>
                         </TableRow>
                       ))}
                     {isLoading && (
                       <TableRow>
-                        <TableCell colSpan={8} align="center">
+                        <TableCell colSpan={9} align="center">
                           Завантаження…
                         </TableCell>
                       </TableRow>
@@ -1593,7 +1724,7 @@ export default function InventoryManager({
                           : visibleAssets.length === 0 &&
                             visibleUnitBalances.length === 0) && (
                         <TableRow>
-                          <TableCell colSpan={8} align="center">
+                          <TableCell colSpan={9} align="center">
                             {hasStockFilters
                               ? "За обраними фільтрами нічого не знайдено."
                               : "Залишків на складі ще немає."}
@@ -1826,11 +1957,12 @@ export default function InventoryManager({
                       <TableCell>Дата</TableCell>
                       <TableCell>Назва</TableCell>
                       <TableCell>Номенклатурний код</TableCell>
-                      <TableCell>Серійний номер (Інв. №)</TableCell>
-                      <TableCell>Тип (з реєстру)</TableCell>
-                      <TableCell>Кількість</TableCell>
+                      <TableCell>Серійний номер</TableCell>
+                      <TableCell>Тип</TableCell>
+                      <TableCell>К-сть</TableCell>
                       <TableCell>Од.</TableCell>
                       <TableCell>Підрозділ</TableCell>
+                      <TableCell>Облік</TableCell>
                     </TableRow>
                   </TableHead>
                   <TableBody>
@@ -1844,11 +1976,12 @@ export default function InventoryManager({
                         <TableCell>{item.quantity}</TableCell>
                         <TableCell>{item.unitOfMeasure}</TableCell>
                         <TableCell>{item.unitName}</TableCell>
+                        <TableCell>Бригада</TableCell>
                       </TableRow>
                     ))}
                     {filteredBrigadeItems.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={8} align="center">
+                        <TableCell colSpan={9} align="center">
                           {hasBrigadeFilters
                             ? "За обраними фільтрами нічого не знайдено."
                             : "Дані ще не імпортовані."}
