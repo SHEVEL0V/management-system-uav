@@ -364,7 +364,7 @@ export default function InventoryManager({
         {
           entry: matched,
           kind: guessInventoryKind(matched),
-          quantity: 1,
+          quantity: matched.serialNumber ? 1 : matched.quantity || 1,
         },
       ]);
       setBrigadeQuery("");
@@ -1828,6 +1828,7 @@ export default function InventoryManager({
                       <TableCell>Номенклатурний код</TableCell>
                       <TableCell>Серійний номер</TableCell>
                       <TableCell>Тип</TableCell>
+                      <TableCell>Кількість</TableCell>
                       <TableCell>Од.</TableCell>
                       <TableCell>Підрозділ</TableCell>
                     </TableRow>
@@ -1840,13 +1841,14 @@ export default function InventoryManager({
                         <TableCell>{item.nomenclatureCode || "—"}</TableCell>
                         <TableCell>{item.serialNumber || "—"}</TableCell>
                         <TableCell>{item.type || "—"}</TableCell>
+                        <TableCell>{item.quantity}</TableCell>
                         <TableCell>{item.unitOfMeasure}</TableCell>
                         <TableCell>{item.unitName}</TableCell>
                       </TableRow>
                     ))}
                     {filteredBrigadeItems.length === 0 && (
                       <TableRow>
-                        <TableCell colSpan={7} align="center">
+                        <TableCell colSpan={8} align="center">
                           {hasBrigadeFilters
                             ? "За обраними фільтрами нічого не знайдено."
                             : "Дані ще не імпортовані."}
