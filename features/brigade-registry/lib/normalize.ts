@@ -10,6 +10,7 @@ export type NormalizedBrigadeRow = {
   nomenclatureCode: string;
   serialNumber: string;
   type: string;
+  quantity: number;
   unitOfMeasure: string;
   unitName: string;
 };
@@ -32,6 +33,14 @@ export function normalizeBrigadeRow(
 ): NormalizedBrigadeRow | null {
   if (!isRecord(input)) return null;
 
+  const recordId = readField(input, [
+    "recordId",
+    "uid",
+    "UID",
+    "ID запису",
+    "id",
+    "ID",
+  ]).slice(0, 128);
   const date = readField(input, ["date", "Дата", "Date"]).slice(0, 64);
   const name = readField(input, ["name", "Назва", "Name"]).slice(0, 240);
   const nomenclatureCode = readField(input, [
@@ -48,6 +57,11 @@ export function normalizeBrigadeRow(
     "serial",
   ]).slice(0, 128);
   const type = readField(input, ["type", "Тип", "Type"]).slice(0, 160);
+  const rawQuantity = Number(
+    readField(input, ["quantity", "Кількість", "qty", "к-сть"]).replace(",", "."),
+  );
+  const quantity =
+    Number.isFinite(rawQuantity) && rawQuantity > 0 ? rawQuantity : 1;
   const unitOfMeasure =
     readField(input, ["unitOfMeasure", "Од.", "Одиниця", "uom"]).slice(0, 32) ||
     "од.";
@@ -58,9 +72,11 @@ export function normalizeBrigadeRow(
 
   if (!name || !unitName) return null;
 
-  const idSource = serialNumber
-    ? `sn\0${nomenclatureCode}\0${serialNumber}`
-    : `code\0${nomenclatureCode}\0${name}\0${unitName}\0${date}`;
+  const idSource = recordId
+    ? `uid\0${recordId}`
+    : serialNumber
+      ? `sn\0${nomenclatureCode}\0${serialNumber}`
+      : `code\0${nomenclatureCode}\0${name}\0${unitName}\0${date}`;
   const id = createHash("sha256").update(idSource).digest("hex");
 
   return {
@@ -70,6 +86,7 @@ export function normalizeBrigadeRow(
     nomenclatureCode,
     serialNumber,
     type,
+    quantity,
     unitOfMeasure,
     unitName,
   };
