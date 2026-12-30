@@ -87,6 +87,7 @@ export async function POST(request: Request) {
           nomenclatureCode: row.nomenclatureCode,
           serialNumber: row.serialNumber,
           type: row.type,
+          quantity: row.quantity,
           unitOfMeasure: row.unitOfMeasure,
           unitName: row.unitName,
           serialNumberLower: row.serialNumber.toLocaleLowerCase("uk"),
