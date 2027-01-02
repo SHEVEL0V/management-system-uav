@@ -5,14 +5,24 @@ import {
   Alert,
   Box,
   Button,
+  Collapse,
   Dialog,
   DialogActions,
   DialogContent,
   DialogTitle,
+  IconButton,
+  Paper,
   Slider,
   Stack,
   Typography,
 } from "@mui/material";
+import CloseOutlined from "@mui/icons-material/CloseOutlined";
+import CenterFocusStrongOutlined from "@mui/icons-material/CenterFocusStrongOutlined";
+import PhotoCameraOutlined from "@mui/icons-material/PhotoCameraOutlined";
+import TuneOutlined from "@mui/icons-material/TuneOutlined";
+import RefreshOutlined from "@mui/icons-material/RefreshOutlined";
+import FlashlightOnOutlined from "@mui/icons-material/FlashlightOnOutlined";
+import FlashlightOffOutlined from "@mui/icons-material/FlashlightOffOutlined";
 
 type ExtendedCapabilities = MediaTrackCapabilities & {
   focusMode?: string[];
@@ -386,25 +396,56 @@ export default function BarcodeScanner({
         fullWidth
         maxWidth="sm"
         slotProps={{
-          paper: { sx: { m: 1, maxWidth: "calc(100% - 16px)" } },
+          paper: {
+            sx: {
+              m: { xs: 1, sm: 2 },
+              width: { xs: "calc(100% - 16px)", sm: "100%" },
+              maxWidth: { xs: "calc(100% - 16px)", sm: 520 },
+              borderRadius: 3,
+              overflow: "hidden",
+            },
+          },
         }}
       >
-        <DialogTitle>Сканування серійного номера</DialogTitle>
-        <DialogContent>
+        <DialogTitle
+          sx={{
+            display: "flex",
+            alignItems: "center",
+            justifyContent: "space-between",
+            gap: 1,
+            px: { xs: 2, sm: 3 },
+            py: { xs: 1.25, sm: 2 },
+            fontSize: { xs: 17, sm: 20 },
+            fontWeight: 700,
+          }}
+        >
+          <span>Сканування коду</span>
+          <IconButton
+            aria-label="Закрити сканер"
+            onClick={() => setOpen(false)}
+            sx={{ width: 42, height: 42, mr: -1 }}
+          >
+            <CloseOutlined />
+          </IconButton>
+        </DialogTitle>
+        <DialogContent sx={{ px: { xs: 1.5, sm: 3 }, pb: 1.5, pt: 0 }}>
           {errorMessage && (
-            <Alert severity="warning" sx={{ mb: 2 }}>
+            <Alert severity="warning" sx={{ mb: 1.5 }}>
               {errorMessage}
             </Alert>
           )}
           <Box
             onClick={() => void handleRefocus()}
             sx={{
+              position: "relative",
               width: "100%",
+              height: { xs: "min(50vh, 380px)", sm: 340 },
               minHeight: 260,
-              borderRadius: 2,
+              borderRadius: 2.5,
               overflow: "hidden",
               bgcolor: "common.black",
               cursor: "pointer",
+              touchAction: "manipulation",
             }}
           >
             <video
@@ -415,118 +456,295 @@ export default function BarcodeScanner({
               style={{
                 display: "block",
                 width: "100%",
-                height: 260,
+                height: "100%",
                 objectFit: "cover",
               }}
             />
-          </Box>
-          {focusMessage && (
-            <Typography
-              variant="caption"
-              color="text.secondary"
-              sx={{ display: "block", mt: 1 }}
+
+            {/* Aiming reticle overlay */}
+            <Box
+              aria-hidden="true"
+              sx={{
+                position: "absolute",
+                inset: 0,
+                display: "grid",
+                placeItems: "center",
+                pointerEvents: "none",
+              }}
             >
-              {focusMessage}
-            </Typography>
-          )}
-          <Stack
-            direction="row"
-            spacing={1}
-            sx={{ mt: 2, flexWrap: "wrap", rowGap: 1 }}
+              <Box
+                sx={{
+                  position: "relative",
+                  width: "76%",
+                  maxWidth: 320,
+                  height: "46%",
+                  maxHeight: 190,
+                  borderRadius: 2,
+                  boxShadow: "0 0 0 9999px rgba(0, 0, 0, 0.36)",
+                }}
+              >
+                <Box
+                  sx={{
+                    position: "absolute",
+                    top: -2,
+                    left: -2,
+                    width: 26,
+                    height: 26,
+                    borderTop: 3,
+                    borderLeft: 3,
+                    borderColor: "primary.main",
+                    borderTopLeftRadius: 8,
+                  }}
+                />
+                <Box
+                  sx={{
+                    position: "absolute",
+                    top: -2,
+                    right: -2,
+                    width: 26,
+                    height: 26,
+                    borderTop: 3,
+                    borderRight: 3,
+                    borderColor: "primary.main",
+                    borderTopRightRadius: 8,
+                  }}
+                />
+                <Box
+                  sx={{
+                    position: "absolute",
+                    bottom: -2,
+                    left: -2,
+                    width: 26,
+                    height: 26,
+                    borderBottom: 3,
+                    borderLeft: 3,
+                    borderColor: "primary.main",
+                    borderBottomLeftRadius: 8,
+                  }}
+                />
+                <Box
+                  sx={{
+                    position: "absolute",
+                    bottom: -2,
+                    right: -2,
+                    width: 26,
+                    height: 26,
+                    borderBottom: 3,
+                    borderRight: 3,
+                    borderColor: "primary.main",
+                    borderBottomRightRadius: 8,
+                  }}
+                />
+                <Box
+                  sx={{
+                    position: "absolute",
+                    left: "8%",
+                    right: "8%",
+                    top: "50%",
+                    height: 2,
+                    transform: "translateY(-50%)",
+                    bgcolor: "primary.main",
+                    opacity: 0.75,
+                    borderRadius: 1,
+                  }}
+                />
+              </Box>
+            </Box>
+
+            <Box
+              sx={{
+                position: "absolute",
+                left: 12,
+                right: 12,
+                bottom: 12,
+                display: "flex",
+                justifyContent: "center",
+                pointerEvents: "none",
+              }}
+            >
+              <Typography
+                variant="caption"
+                sx={{
+                  px: 1.5,
+                  py: 0.5,
+                  borderRadius: 99,
+                  bgcolor: "rgba(0, 0, 0, 0.58)",
+                  color: "common.white",
+                  fontSize: 12,
+                  textAlign: "center",
+                }}
+              >
+                {focusMessage || "Наведіть приціл на штрихкод або QR"}
+              </Typography>
+            </Box>
+          </Box>
+
+          <Box
+            sx={{
+              display: "grid",
+              gridTemplateColumns: "repeat(3, minmax(0, 1fr))",
+              gap: 1,
+              mt: 1.5,
+            }}
           >
             <Button
               type="button"
               variant="outlined"
-              size="small"
               onClick={() => void handleRefocus()}
-            >
-              Оновити фокус
-            </Button>
-            <Button
-              type="button"
-              variant="text"
-              size="small"
-              onClick={() => setShowSettings((current) => !current)}
-            >
-              {showSettings ? "Сховати налаштування" : "Налаштування"}
-            </Button>
-            <Button
-              type="button"
-              variant="text"
-              size="small"
-              onClick={() => fileInputRef.current?.click()}
-            >
-              Сканувати з фото
-            </Button>
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/*"
-              capture="environment"
-              hidden
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                if (file) void scanPhoto(file);
-                event.target.value = "";
+              sx={{
+                minHeight: 56,
+                px: 1,
+                py: 1,
+                flexDirection: "column",
+                gap: 0.35,
+                fontSize: 12,
+                lineHeight: 1.2,
               }}
-            />
-          </Stack>
-          {showSettings && (
-            <Stack spacing={1.5} sx={{ mt: 2 }}>
-              <Stack direction="row" spacing={1} sx={{ flexWrap: "wrap", rowGap: 1 }}>
-                <Button
-                  type="button"
-                  size="small"
-                  variant="outlined"
-                  onClick={() => {
-                    setFocusMessage("Перезапуск камери…");
-                    setRestartKey((current) => current + 1);
+            >
+              <CenterFocusStrongOutlined fontSize="small" />
+              <span>Фокус</span>
+            </Button>
+            <Button
+              type="button"
+              variant="outlined"
+              onClick={() => fileInputRef.current?.click()}
+              sx={{
+                minHeight: 56,
+                px: 1,
+                py: 1,
+                flexDirection: "column",
+                gap: 0.35,
+                fontSize: 12,
+                lineHeight: 1.2,
+              }}
+            >
+              <PhotoCameraOutlined fontSize="small" />
+              <span>З фото</span>
+            </Button>
+            <Button
+              type="button"
+              variant={showSettings ? "contained" : "outlined"}
+              onClick={() => setShowSettings((current) => !current)}
+              sx={{
+                minHeight: 56,
+                px: 1,
+                py: 1,
+                flexDirection: "column",
+                gap: 0.35,
+                fontSize: 12,
+                lineHeight: 1.2,
+              }}
+            >
+              <TuneOutlined fontSize="small" />
+              <span>Налаштування</span>
+            </Button>
+          </Box>
+
+          <input
+            ref={fileInputRef}
+            type="file"
+            accept="image/*"
+            capture="environment"
+            hidden
+            onChange={(event) => {
+              const file = event.target.files?.[0];
+              if (file) void scanPhoto(file);
+              event.target.value = "";
+            }}
+          />
+
+          <Collapse in={showSettings} unmountOnExit>
+            <Paper
+              variant="outlined"
+              sx={{ mt: 1.5, p: 1.5, borderRadius: 2.5, bgcolor: "action.hover" }}
+            >
+              <Stack spacing={1.5}>
+                <Box
+                  sx={{
+                    display: "grid",
+                    gridTemplateColumns: torchSupported
+                      ? "repeat(2, minmax(0, 1fr))"
+                      : "1fr",
+                    gap: 1,
                   }}
                 >
-                  Перезапустити камеру
-                </Button>
-                {torchSupported && (
                   <Button
                     type="button"
-                    size="small"
-                    variant={torchEnabled ? "contained" : "outlined"}
-                    onClick={() => void handleToggleTorch()}
+                    variant="outlined"
+                    startIcon={<RefreshOutlined />}
+                    onClick={() => {
+                      setFocusMessage("Перезапуск камери…");
+                      setRestartKey((current) => current + 1);
+                    }}
+                    sx={{ minHeight: 46, px: 1.5, fontSize: 13 }}
                   >
-                    {torchEnabled ? "Вимкнути ліхтарик" : "Увімкнути ліхтарик"}
+                    Перезапуск камери
                   </Button>
+                  {torchSupported && (
+                    <Button
+                      type="button"
+                      variant={torchEnabled ? "contained" : "outlined"}
+                      startIcon={
+                        torchEnabled ? (
+                          <FlashlightOffOutlined />
+                        ) : (
+                          <FlashlightOnOutlined />
+                        )
+                      }
+                      onClick={() => void handleToggleTorch()}
+                      sx={{ minHeight: 46, px: 1.5, fontSize: 13 }}
+                    >
+                      {torchEnabled ? "Вимкнути світло" : "Ліхтарик"}
+                    </Button>
+                  )}
+                </Box>
+                {zoomRange && (
+                  <Box sx={{ px: 1 }}>
+                    <Typography
+                      variant="caption"
+                      color="text.secondary"
+                      sx={{ fontWeight: 600 }}
+                    >
+                      Зум: {zoomValue.toFixed(1)}×
+                    </Typography>
+                    <Slider
+                      min={zoomRange.min}
+                      max={zoomRange.max}
+                      step={zoomRange.step}
+                      value={zoomValue}
+                      onChange={(_event, value) => {
+                        if (typeof value === "number") {
+                          void handleZoomChange(value);
+                        }
+                      }}
+                      sx={{
+                        py: 1.5,
+                        "& .MuiSlider-thumb": { width: 22, height: 22 },
+                      }}
+                    />
+                  </Box>
+                )}
+                {!torchSupported && !zoomRange && (
+                  <Typography variant="caption" color="text.secondary">
+                    Браузер не підтримує керування ліхтариком чи зумом.
+                    Торкніться кадру або натисніть «Фокус», щоб оновити
+                    різкість.
+                  </Typography>
                 )}
               </Stack>
-              {zoomRange && (
-                <Box sx={{ px: 1 }}>
-                  <Typography variant="caption" color="text.secondary">
-                    Зум: {zoomValue.toFixed(1)}×
-                  </Typography>
-                  <Slider
-                    size="small"
-                    min={zoomRange.min}
-                    max={zoomRange.max}
-                    step={zoomRange.step}
-                    value={zoomValue}
-                    onChange={(_event, value) => {
-                      if (typeof value === "number") {
-                        void handleZoomChange(value);
-                      }
-                    }}
-                  />
-                </Box>
-              )}
-              {!torchSupported && !zoomRange && (
-                <Typography variant="caption" color="text.secondary">
-                  Цей браузер не підтримує ручне керування ліхтариком чи зумом.
-                  Торкніться зображення або натисніть «Перезапустити камеру»,
-                  щоб оновити фокус.
-                </Typography>
-              )}
-            </Stack>
-          )}
+            </Paper>
+          </Collapse>
         </DialogContent>
-        <DialogActions>
-          <Button onClick={() => setOpen(false)}>Закрити</Button>
+        <DialogActions sx={{ px: { xs: 1.5, sm: 3 }, pb: { xs: 1.5, sm: 2 }, pt: 0 }}>
+          <Button
+            onClick={() => setOpen(false)}
+            variant="outlined"
+            color="inherit"
+            fullWidth
+            sx={{ minHeight: 46, borderColor: "divider" }}
+          >
+            Закрити
+          </Button>
         </DialogActions>
       </Dialog>
     </>
